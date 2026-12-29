@@ -135,11 +135,13 @@ def find_violations(request: PlanRequest, slots: list[Slot], settings: Settings)
             found.append(Violation(limit=limit, start=slot.start, value=value, bound=bound))
 
     watt = POWER_TOLERANCE_W
+    charge_limits = request.charge_limits_w
+    discharge_limits = settings.discharge_limits_house_w(request)
     for t, slot in enumerate(slots):
         power = slot.battery_w
-        at_most("battery_charge_power_max", slot, -power, request.battery_charge_power_max, watt)
+        at_most("battery_charge_power_max", slot, -power, charge_limits[t], watt)
         if request.battery_discharge_availability[t]:
-            at_most("max_discharge_w", slot, power, settings.max_discharge_house_w, watt)
+            at_most("max_discharge_w", slot, power, discharge_limits[t], watt)
         else:
             at_most("battery_discharge_availability", slot, power, 0, watt)
         at_most("max_import_w", slot, slot.grid_w, settings.max_import_w, watt)

@@ -117,6 +117,9 @@ class PlanRequest(BaseModel):
     prod_price_forecast: list[Price]
     battery_discharge_availability: list[Annotated[int, Field(ge=0, le=1)]]
     soc_min_forecast: list[Fraction] | None = None
+    # Instead of battery_charge_power_max, and of max_discharge_w in Settings: before losses.
+    charge_power_max_forecast: list[Watts] | None = None
+    discharge_power_max_forecast: list[Watts] | None = None
     # Same sign as battery_w. Makes the change into the first quarter-hour count too.
     battery_power_now: Annotated[float, Field(ge=-1_000_000, le=1_000_000)] | None = None
     # With a car, the load and the discharge availability above must be without it.
@@ -148,6 +151,8 @@ class PlanRequest(BaseModel):
         "prod_price_forecast",
         "battery_discharge_availability",
         "soc_min_forecast",
+        "charge_power_max_forecast",
+        "discharge_power_max_forecast",
     )
     @classmethod
     def _one_item_per_slot(cls, value: list | None, info: ValidationInfo) -> list | None:
@@ -172,6 +177,13 @@ class PlanRequest(BaseModel):
         if self.soc_min_forecast is not None:
             return self.soc_min_forecast
         return [self.battery_minimum_state_of_charge] * self.prediction_horizon
+
+    @property
+    def charge_limits_w(self) -> list[float]:
+        """Highest charge power in each quarter-hour."""
+        if self.charge_power_max_forecast is not None:
+            return self.charge_power_max_forecast
+        return [self.battery_charge_power_max] * self.prediction_horizon
 
     @property
     def slot_hours(self) -> list[float]:
@@ -354,6 +366,12 @@ class Settings(BaseModel):
         """Highest discharge power on the house side, after losses."""
         return self.max_discharge_w * self.discharge_efficiency
 
+    def discharge_limits_house_w(self, request: PlanRequest) -> list[float]:
+        """Highest discharge power in each quarter-hour, on the house side, after losses."""
+        if (limits := request.discharge_power_max_forecast) is not None:
+            return [limit * self.discharge_efficiency for limit in limits]
+        return [self.max_discharge_house_w] * request.prediction_horizon
+
 
 EntityId = Annotated[str, Field(pattern=r"^[a-z0-9_]+\.[a-z0-9_]+$")]
 
@@ -374,9 +392,12 @@ class Sources(BaseModel):
     battery_level: EntityId | None = None
     reserve: EntityId | None = None
     reserve_percent: Percent | None = None  # instead of the entity
-    # A number and not an entity: what inverters report is low when the battery is nearly full or
-    # resting, and says nothing about later.
+    # A number, also with the entity below: what inverters report is low when the battery is nearly
+    # full or resting, and says nothing about later.
     max_charge_w: Watts | None = None
+    # What the inverter reports right now. Only used for the first part of a plan, see sources.py.
+    charge_power: EntityId | None = None
+    discharge_power: EntityId | None = None  # before losses, like max_discharge_w in Settings
 
     @field_validator("solar")
     @classmethod

@@ -101,8 +101,9 @@ class Coordinator:
         self.last_error: str | None = None
         self.last_problems: Problems = {}
         self.last_plans: deque[dict[str, Any]] = deque(maxlen=LAST_PLANS)
-        self.settings  # noqa: B018  so that wrong options stop the setup
-        self._reader = SourceReader(build_sources(entry.options), hass.config.currency)
+        self._reader = SourceReader(
+            build_sources(entry.options), hass.config.currency, self.settings.max_discharge_w
+        )
         house = build_house(entry.options)
         self.forecaster = LoadForecaster(hass, entry, house) if house.learns else None
         by_itself = build_planning(entry.options).by_itself
@@ -189,7 +190,7 @@ class Coordinator:
         data = event.data
         old, new = _entity_state(data["old_state"]), _entity_state(data["new_state"])
         self._reader.state_changed(data["entity_id"], old, new, event.time_fired)
-        if self.planner is not None:
+        if self.planner is not None and self._reader.can_start_a_plan(data["entity_id"]):
             self.planner.async_changed()
 
     @property
@@ -249,7 +250,7 @@ class Coordinator:
             else:
                 try:
                     result = await self._hass.async_add_executor_job(
-                        plan, built.body, self.settings
+                        plan, built.body, self.settings, built.readings
                     )
                 except Exception:
                     _LOGGER.exception("The solver crashed")

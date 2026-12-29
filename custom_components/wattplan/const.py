@@ -46,6 +46,8 @@ SOURCE_DOMAINS = {
     "solar_correction": _NUMBER,
     "battery_level": _NUMBER,
     "reserve": _NUMBER,
+    "charge_power": _NUMBER,
+    "discharge_power": _NUMBER,
 }
 SOURCE_UNITS = {"reserve_percent": "%", "max_charge_w": "W"}
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+- WattPlan can use the highest charge and discharge power that your inverter reports right now. Choose the entities under **Sources** in the options: **Highest charge power now** and **Highest discharge power now**. Both are optional, and nothing changes until you choose one. The charge power is used for the next half-hour of the plan and the discharge power for the next 2 hours. After that, and when an entity cannot be used or no plan is possible with what it says, the fixed numbers apply as before.
+- Two new optional fields in a request: `charge_power_max_forecast` and `discharge_power_max_forecast`, with one power per quarter-hour.
+
 ## 0.9.0
 
 - WattPlan can plan by itself: every quarter-hour, and when the prices, the forecasts, the reserve or the battery level change. No automation is then needed to make the plan, only to act on it. WattPlan still controls nothing. Turn on **Plan by itself** under **When to plan** in the options. After an update it is off, and everything works as before.

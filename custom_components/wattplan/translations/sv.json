@@ -56,7 +56,9 @@
               "battery_level": "Batterinivå",
               "reserve": "Reserv",
               "reserve_percent": "Fast reserv",
-              "max_charge_w": "Högsta laddeffekt"
+              "max_charge_w": "Högsta laddeffekt",
+              "charge_power": "Högsta laddeffekt just nu",
+              "discharge_power": "Högsta urladdningseffekt just nu"
             },
             "data_description": {
               "buy_price": "Det du betalar med allt inräknat. Enheten måste vara din valuta per kWh eller MWh, till exempel SEK/kWh.",
@@ -67,7 +69,9 @@
               "battery_level": "Hur fullt batteriet är nu, i %.",
               "reserve": "Den lägsta batterinivån, i %, både under planen och i slutet av den.",
               "reserve_percent": "I stället för en entitet för reserven. Fyll bara i en av dem.",
-              "max_charge_w": "Det mesta batteriet kan laddas med. Ett fast tal, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare."
+              "max_charge_w": "Det mesta batteriet brukar kunna laddas med. Behövs även med en entitet nedan, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare.",
+              "charge_power": "Valfritt. Det som växelriktaren säger att batteriet kan laddas med just nu, i W eller kW. Används för den närmaste halvtimmen i planen, och sedan gäller det fasta talet.",
+              "discharge_power": "Valfritt. Samma sak för urladdning, före förluster. Används för de närmaste 2 timmarna i planen, och sedan gäller Högsta urladdningseffekt under Batteri och elnät."
             }
           },
           "house": {
@@ -148,6 +152,7 @@
       "no_statistics": "{field}: {entity} har ingen långtidsstatistik.",
       "energy": "{field}: {entity} mäter energi. Välj en effektsensor i W eller kW.",
       "not_power": "{field}: {entity} har enheten {unit}. Välj en effektsensor i W eller kW.",
+      "no_unit": "{field}: {entity} har ingen enhet. Den måste vara i W eller kW.",
       "not_temperature": "{field}: {entity} har enheten {unit}. Välj en sensor som mäter temperatur.",
       "no_load": "Fyll i {total}, eller både {field} och {other}. Annars har WattPlan inget att lära av.",
       "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor.",
@@ -206,7 +211,9 @@
               "battery_level": "Batterinivå",
               "reserve": "Reserv",
               "reserve_percent": "Fast reserv",
-              "max_charge_w": "Högsta laddeffekt"
+              "max_charge_w": "Högsta laddeffekt",
+              "charge_power": "Högsta laddeffekt just nu",
+              "discharge_power": "Högsta urladdningseffekt just nu"
             },
             "data_description": {
               "buy_price": "Det du betalar med allt inräknat. Enheten måste vara din valuta per kWh eller MWh, till exempel SEK/kWh.",
@@ -217,7 +224,9 @@
               "battery_level": "Hur fullt batteriet är nu, i %.",
               "reserve": "Den lägsta batterinivån, i %, både under planen och i slutet av den.",
               "reserve_percent": "I stället för en entitet för reserven. Fyll bara i en av dem.",
-              "max_charge_w": "Det mesta batteriet kan laddas med. Ett fast tal, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare."
+              "max_charge_w": "Det mesta batteriet brukar kunna laddas med. Behövs även med en entitet nedan, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare.",
+              "charge_power": "Valfritt. Det som växelriktaren säger att batteriet kan laddas med just nu, i W eller kW. Används för den närmaste halvtimmen i planen, och sedan gäller det fasta talet.",
+              "discharge_power": "Valfritt. Samma sak för urladdning, före förluster. Används för de närmaste 2 timmarna i planen, och sedan gäller Högsta urladdningseffekt under Batteri och elnät."
             }
           },
           "house": {
@@ -298,6 +307,7 @@
       "no_statistics": "{field}: {entity} har ingen långtidsstatistik.",
       "energy": "{field}: {entity} mäter energi. Välj en effektsensor i W eller kW.",
       "not_power": "{field}: {entity} har enheten {unit}. Välj en effektsensor i W eller kW.",
+      "no_unit": "{field}: {entity} har ingen enhet. Den måste vara i W eller kW.",
       "not_temperature": "{field}: {entity} har enheten {unit}. Välj en sensor som mäter temperatur.",
       "no_load": "Fyll i {total}, eller både {field} och {other}. Annars har WattPlan inget att lära av.",
       "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor.",

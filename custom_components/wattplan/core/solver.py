@@ -4,6 +4,7 @@ Inside the model, power is in kW and energy in kWh, which keeps the numbers well
 """
 
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from itertools import product
 
@@ -67,10 +68,10 @@ class _Model:
         h.setOptionValue("output_flag", False)
         slots = range(req.prediction_horizon)
         capacity = cfg.battery_capacity_wh / 1000
-        charge_max = _no_rounding(req.battery_charge_power_max / 1000)
         least_power = _no_rounding(min_power_w / 1000)
         max_import, max_export = cfg.max_import_w / 1000, cfg.max_export_w / 1000
         inverter = cfg.inverter_max_w / 1000
+        charge_limits, discharge_limits = req.charge_limits_w, cfg.discharge_limits_house_w(req)
         level_max = cfg.soc_max * capacity
         # A battery that starts above soc_max may stay there, but not charge.
         above_max = _no_rounding(max(req.soc_init * capacity - level_max, 0))
@@ -85,7 +86,8 @@ class _Model:
             need = _no_rounding(req.load_power_forecast[t] / 1000 - pv)
             reserve = _no_rounding(req.reserve[t] * capacity)
             available = req.battery_discharge_availability[t]
-            discharge_max = _no_rounding(cfg.max_discharge_house_w / 1000 * available)
+            charge_max = _no_rounding(charge_limits[t] / 1000)
+            discharge_max = _no_rounding(discharge_limits[t] / 1000 * available)
             import_max = _room(min(max_import, need + charge_max))
             export_max = _room(min(max_export, discharge_max - need))
 
@@ -221,10 +223,11 @@ def _explain_infeasible(req: PlanRequest, cfg: Settings) -> str:
     """Name a limit that no battery schedule could respect, if a single one can be found."""
     if any(reserve > cfg.soc_max for reserve in req.reserve):
         return "The reserve is higher than soc_max"
+    charge_limits, discharge_limits = req.charge_limits_w, cfg.discharge_limits_house_w(req)
     for t in range(req.prediction_horizon):
         load, pv = req.load_power_forecast[t], req.pv_power_forecast[t]
-        discharge = cfg.max_discharge_house_w * req.battery_discharge_availability[t]
-        charge = req.battery_charge_power_max
+        discharge = discharge_limits[t] * req.battery_discharge_availability[t]
+        charge = charge_limits[t]
         where = f"in quarter-hour {t + 1} of {req.prediction_horizon}"
         if load - pv - discharge > cfg.max_import_w:
             return f"The load needs more than max_import_w {where}"
@@ -235,8 +238,31 @@ def _explain_infeasible(req: PlanRequest, cfg: Settings) -> str:
     return "The battery cannot keep the house within the import, export and inverter limits"
 
 
-def plan(request: PlanRequest, settings: Settings) -> PlanResult:
-    """The cheapest schedule for the battery. Never raises for a problem without a solution."""
+def _find(
+    request: PlanRequest, settings: Settings, deadline: float
+) -> tuple[_Solution | None, float]:
+    """The cheapest solution, and the least power that it was made with. None if there is none."""
+    # The reserve is a hard limit unless the plan starts below it, or cannot meet a rising one.
+    reserve_modes = (True,) if request.soc_init < request.reserve[0] else (False, True)
+    # Without any plan, for example because a full battery only has room for a little of the sun
+    # that cannot be exported, a plan below the least power is better than none.
+    least_powers = (settings.min_battery_power_w, 0) if settings.min_battery_power_w else (0,)
+    for min_power_w, soft_reserve in product(least_powers, reserve_modes):
+        model = _Model(request, settings, soft_reserve=soft_reserve, min_power_w=min_power_w)
+        solution = model.solve(deadline)
+        if solution is not None:
+            return solution, min_power_w
+    return None, 0
+
+
+def plan(
+    request: PlanRequest, settings: Settings, readings: Mapping[str, str] | None = None
+) -> PlanResult:
+    """The cheapest schedule for the battery. Never raises for a problem without a solution.
+
+    `readings` is the lists of limits in the request that come from entities, and which. When no
+    plan is possible with them, it is made without.
+    """
     began = time.perf_counter()
     deadline = began + settings.solver_timeout_s
 
@@ -247,19 +273,16 @@ def plan(request: PlanRequest, settings: Settings) -> PlanResult:
     # From here on the car is part of the load.
     house = request
     request, car = add_car(house, settings)
-
-    # The reserve is a hard limit unless the plan starts below it, or cannot meet a rising one.
-    reserve_modes = (True,) if request.soc_init < request.reserve[0] else (False, True)
-    # Without any plan, for example because a full battery only has room for a little of the sun
-    # that cannot be exported, a plan below the least power is better than none.
-    least_powers = (settings.min_battery_power_w, 0) if settings.min_battery_power_w else (0,)
-    solution, min_power_w = None, 0
+    messages = []
     try:
-        for min_power_w, soft_reserve in product(least_powers, reserve_modes):
-            model = _Model(request, settings, soft_reserve=soft_reserve, min_power_w=min_power_w)
-            solution = model.solve(deadline)
-            if solution is not None:
-                break
+        solution, min_power_w = _find(request, settings, deadline)
+        if solution is None and readings:
+            messages.append(
+                f"The power now from {' and '.join(readings.values())} was not used, because no "
+                f"plan is possible with it ({_explain_infeasible(request, settings)})"
+            )
+            request = request.model_copy(update=dict.fromkeys(readings))
+            solution, min_power_w = _find(request, settings, deadline)
     except _TimeoutError:
         return failed(f"No plan found within {settings.solver_timeout_s:g} s")
     except RuntimeError as err:
@@ -270,7 +293,6 @@ def plan(request: PlanRequest, settings: Settings) -> PlanResult:
     slots = price_schedule(request, [kw * 1000 for kw in solution.battery_kw], settings)
     reserve_shortfall = max(r - s.soc for r, s in zip(request.reserve, slots, strict=True))
     final_shortfall = request.soc_final - slots[-1].soc
-    messages = []
     if not solution.optimal:
         messages.append("Stopped at the time limit, the plan may not be the cheapest")
     if min_power_w < settings.min_battery_power_w:

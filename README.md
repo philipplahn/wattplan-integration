@@ -60,7 +60,7 @@ Put it in `configuration.yaml`, with the currency in Home Assistant's settings. 
 
 - **Battery and grid:** your own values. The ones that are there are only examples.
 - **When to plan:** leave **Plan by itself** on.
-- **Sources:** the two prices, the battery level now, the reserve that the battery must not go below (an entity or a fixed number), and its highest charge power. With solar panels, add a solar forecast. Those from Solcast and Open-Meteo Solar Forecast work as they are.
+- **Sources:** the two prices, the battery level now, the reserve that the battery must not go below (an entity or a fixed number), and its highest charge power. With solar panels, add a solar forecast. Those from Solcast and Open-Meteo Solar Forecast work as they are. If your inverter reports the highest charge and discharge power right now, you can add them too.
 - **Load forecast**, also under **Sources:** a sensor like the ones for the prices, in W or kW. Without one, choose your power sensors under **Learn the load** instead. WattPlan needs 2 days of their history before it can plan.
 - **Car** and **Advanced:** the costs suit SEK. With EUR, set **Margin to keep the car charging**, **Battery wear** and **Cost below the reserve** to about a tenth, or the battery will hardly be used.
 

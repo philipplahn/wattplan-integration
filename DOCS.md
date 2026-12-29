@@ -16,7 +16,7 @@ Start with the [README](README.md). This page has the details:
 
 ## Prices and forecasts
 
-These are the fields under **Sources** in the form. With [Plan by itself](#when-wattplan-plans) on, all are needed except the two for the sun, and the load can be learned instead. With it off, everything is optional: what you leave out, your automation must send itself.
+These are the fields under **Sources** in the form. With [Plan by itself](#when-wattplan-plans) on, all are needed except the two for the sun and the two for the power right now, and the load can be learned instead. With it off, everything is optional: what you leave out, your automation must send itself.
 
 | Source | What it needs |
 |---|---|
@@ -27,6 +27,7 @@ These are the fields under **Sources** in the form. With [Plan by itself](#when-
 | Battery level | The level now, in `%` |
 | Reserve | The lowest level during the plan and at its end, in `%`. An entity, or a number under **Fixed reserve** |
 | Highest charge power | A fixed number in W |
+| Highest charge power now, highest discharge power now | What the inverter says that the battery can take or give right now, in `W` or `kW`. Both are optional, see below |
 
 The prices and forecasts are read from an attribute of the entity:
 
@@ -35,6 +36,22 @@ The prices and forecasts are read from an attribute of the entity:
 - `wh_period_15m`, from Open-Meteo Solar Forecast 0.1.33 or later.
 
 The times must have a time zone. A value applies until the next one starts, so quarter-hours, half-hours and hours all work. The plan ends where the first of the prices and the load ends, at most 36 hours ahead. It needs at least 2 hours.
+
+### The power right now
+
+A cold or nearly full battery can take less than usual. If your inverter reports the highest power right now, WattPlan can use it for the first part of the plan:
+
+| Power | Used for |
+|---|---|
+| Charge | The quarter-hours that begin less than 30 minutes after the plan is made, and the one that has begun |
+| Discharge | The same, but less than 2 hours |
+
+- After that, the fixed numbers apply: **Highest charge power**, and **Highest discharge power** under **Battery and grid**. What an inverter reports now says little about later.
+- The discharge power is before losses, like the fixed number.
+- The power can be higher than the fixed number. The limits for the inverter and the grid still apply.
+- A power below 5 % of the fixed number is not used. Many inverters say 0 when the battery is full, empty or resting, and it would then never start.
+- If no plan is possible with the power right now, such as with much sun, a low export limit and a nearly full battery, WattPlan makes the plan with the fixed numbers instead. `message` in `sensor.wattplan_status` then says so, and why. Limits that you send yourself are never replaced: the answer is then an error.
+- A new value does not give a new plan. The next plan uses it.
 
 ## When an entity is unavailable
 
@@ -46,6 +63,7 @@ WattPlan goes on with the last value that it could read, and says so. How long d
 | Load and solar forecast | 6 hours. After that there is no plan without a load forecast, but the solar production counts as 0 |
 | Battery level and reserve | 10 minutes. After that there is no plan |
 | Solar correction | No limit. If there never was a value, the forecast is used as it is |
+| Highest charge and discharge power now | 10 minutes. After that, or if there never was a value, the fixed number is used. This never stops or delays a plan |
 
 The time counts from when the entity could last be read. That it has said the same for a long time does not matter. An entity with the wrong unit or attribute counts as unavailable.
 
@@ -329,6 +347,8 @@ Powers are in W, prices in your currency per kWh and battery levels from 0 to 1.
 | `prod_price_forecast` | What you get for what you sell. *Left out: **Sell price*** |
 | `battery_discharge_availability` | 0 where the battery must not discharge, otherwise 1. *Left out: it may always discharge* |
 | `soc_min_forecast` | The lowest level at the end of each quarter-hour, instead of `battery_minimum_state_of_charge`. *Left out: the same level for the whole plan* |
+| `charge_power_max_forecast` | The highest charge power in each quarter-hour, instead of `battery_charge_power_max`. *Left out: **Highest charge power now** for the first ones, unless you send `battery_charge_power_max`, which then applies to all* |
+| `discharge_power_max_forecast` | The highest discharge power in each quarter-hour, before losses. *Left out: **Highest discharge power now** for the first ones, and then **Highest discharge power*** |
 | `battery_power_now` | The battery's power now, positive when discharging. Only matters with a **Cost of changing power**. *Left out: the first power is free to choose* |
 | `start` | When the first quarter-hour begins, with a time zone. It must be a whole quarter-hour. *Left out: the quarter-hour that it is now* |
 | `planned_at` | When `soc_init` was read, with a time zone: from `start` until less than 15 minutes later. Only what is left of the first quarter-hour then counts. *Left out: the time now, if something is read from your entities and you did not send `start`. Otherwise the whole quarter-hour counts* |

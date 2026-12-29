@@ -15,6 +15,7 @@ from .learning import LoadMemory
 from .models import (
     MAX_HORIZON,
     MIN_HORIZON,
+    SLOT_MINUTES,
     EvRequest,
     Percent,
     PlanBody,
@@ -41,7 +42,19 @@ LONGEST_USE = {
     "solar": timedelta(hours=6),
     "battery_level": timedelta(minutes=10),
     "reserve": timedelta(minutes=10),
+    "charge_power": timedelta(minutes=10),
+    "discharge_power": timedelta(minutes=10),
 }
+# What the battery can do right now says little about later. The reading is for quarter-hours that
+# begin less than this after the plan is made, and then the fixed number applies.
+READING_COUNTS = {
+    "charge_power": timedelta(minutes=30),
+    "discharge_power": timedelta(hours=2),
+}
+# As a share of the fixed number. Inverters say 0 when the battery is full, empty or resting, and
+# using that could keep it from ever starting.
+SMALLEST_READING = 0.05
+POWER_UNITS = {"W": 1, "kW": 1000}
 # The learned forecast is made every hour. When it is older than this, say so.
 LEARNED_FRESH = timedelta(hours=2)
 # The highest correction only catches nonsense, such as a value in per cent.
@@ -61,6 +74,7 @@ SETS_THE_LENGTH = ("load_cost_forecast", "prod_price_forecast", "load_power_fore
 LISTS = (
     *("load_cost_forecast", "prod_price_forecast", "load_power_forecast", "pv_power_forecast"),
     *("battery_discharge_availability", "soc_min_forecast"),
+    *("charge_power_max_forecast", "discharge_power_max_forecast"),
 )
 
 type Problems = dict[str, dict[str, str | None]]
@@ -81,7 +95,8 @@ class Built[Body: PlanBody](NamedTuple):
     `not_ready` if it is only because entities, or the learned load, have no values yet, as after a
     start. `unknown` is the fields that WattPlan does not know, and so did not use. One of them can
     be a misspelled field that was read from an entity instead. Empty for a full request. `built_at`
-    is when, because a request can wait for the one before it.
+    is when, because a request can wait for the one before it. `readings` is the lists of limits
+    that come from entities, and which: the solver may go without them.
     """
 
     body: Body | None
@@ -90,6 +105,7 @@ class Built[Body: PlanBody](NamedTuple):
     unknown: tuple[str, ...] = ()
     not_ready: bool = False
     built_at: datetime | None = None
+    readings: Mapping[str, str] = {}
 
 
 class Learned(NamedTuple):
@@ -149,11 +165,35 @@ def validate[Body: PlanBody](
     return None
 
 
-class SourceReader:
-    """Reads the entities in `sources`. Prices must be in `currency`."""
+def power_limits(
+    reading_w: float,
+    fixed_w: float,
+    counts: timedelta,
+    start: datetime,
+    planned_at: datetime | None,
+    length: int,
+) -> list[float] | None:
+    """The highest power in each quarter-hour, from what the inverter reports when the plan is made.
 
-    def __init__(self, sources: Sources, currency: str) -> None:
+    None if the reading is too low to mean anything, and then the fixed number applies all the time.
+    """
+    if reading_w < SMALLEST_READING * fixed_w:
+        return None
+    first = start.astimezone(UTC)
+    until = (planned_at or start).astimezone(UTC) + counts
+    slot = timedelta(minutes=SLOT_MINUTES)
+    return [reading_w if first + t * slot < until else fixed_w for t in range(length)]
+
+
+class SourceReader:
+    """Reads the entities in `sources`. Prices must be in `currency`.
+
+    `max_discharge_w` is the fixed number that goes with the entity for the discharge power.
+    """
+
+    def __init__(self, sources: Sources, currency: str, max_discharge_w: float) -> None:
         self._sources = sources
+        self._max_discharge_w = max_discharge_w
         self._seen: dict[tuple[str, str], _Seen] = {}  # by source and entity ID
         self._parsers: dict[str, Callable[[EntityState], Any]] = {
             "buy_price": lambda entity: _price(entity, currency),
@@ -163,6 +203,8 @@ class SourceReader:
             "solar_correction": _correction,
             "battery_level": _level,
             "reserve": _level,
+            "charge_power": _power_now,
+            "discharge_power": _power_now,
         }
         self._entities: dict[str, list[str]] = {
             "buy_price": [sources.buy_price] if sources.buy_price else [],
@@ -172,11 +214,19 @@ class SourceReader:
             "solar_correction": [sources.solar_correction] if sources.solar_correction else [],
             "battery_level": [sources.battery_level] if sources.battery_level else [],
             "reserve": [sources.reserve] if sources.reserve else [],
+            "charge_power": [sources.charge_power] if sources.charge_power else [],
+            "discharge_power": [sources.discharge_power] if sources.discharge_power else [],
         }
 
     @property
     def entity_ids(self) -> set[str]:
         return {entity_id for several in self._entities.values() for entity_id in several}
+
+    def can_start_a_plan(self, entity_id: str) -> bool:
+        """Not if it only says what the battery can do right now: the next plan uses that."""
+        return any(
+            entity_id in ids for name, ids in self._entities.items() if name not in READING_COUNTS
+        )
 
     def state_changed(
         self, entity_id: str, old: EntityState | None, new: EntityState | None, now: datetime
@@ -249,6 +299,17 @@ class SourceReader:
                 # Not with a lowest level from the request: the list goes before it.
                 data.setdefault("soc_min_forecast", [level] * limit)
             data.setdefault("soc_final", level)
+        # Never needed: a problem with these is only told, and the plan is made without them.
+        power_now: dict[str, float] = {}
+        for source in READING_COUNTS:
+            sent = f"{source}_max_forecast" in data
+            if source == "charge_power":
+                sent |= "battery_charge_power_max" in data
+            if sent or not self._entities[source]:
+                continue
+            (reading,) = read(source)
+            if reading.value is not None:
+                power_now[source] = reading.value
         data.setdefault("battery_charge_power_max", self._sources.max_charge_w)
 
         length = limit
@@ -283,10 +344,29 @@ class SourceReader:
 
         data.setdefault("battery_discharge_availability", [1] * length)
         data["prediction_horizon"] = length
+        fixed = {
+            "charge_power": self._sources.max_charge_w,
+            "discharge_power": self._max_discharge_w,
+        }
+        readings: dict[str, str] = {}
+        for source, watts in power_now.items():
+            limits = power_limits(
+                watts,
+                fixed[source],
+                READING_COUNTS[source],
+                start,
+                data.get("planned_at"),
+                length,
+            )
+            data[f"{source}_max_forecast"] = limits
+            if limits is not None:
+                (readings[f"{source}_max_forecast"],) = self._entities[source]
+            elif source in problems:  # there is an old value, but it is not used
+                problems[source]["using_data_from"] = None
         for name in LISTS:
             if data.get(name) is not None:
                 data[name] = data[name][:length]
-        return Built(validate(model, data), "", problems, unknown)
+        return Built(validate(model, data), "", problems, unknown, readings=readings)
 
     def _checked(
         self, model: type[PlanBody], request: Mapping[str, Any], now: datetime, learns: bool
@@ -316,7 +396,9 @@ class SourceReader:
         may_miss |= {"battery_discharge_availability", "pv_power_forecast"}
         validate(model, data, frozenset(may_miss))
         # Now they are known to be fine. They may be text from a template.
-        data["start"] = TypeAdapter(datetime).validate_python(data["start"])
+        for name in ("start", "planned_at"):
+            if data.get(name) is not None:
+                data[name] = TypeAdapter(datetime).validate_python(data[name])
         if "prediction_horizon" in data:
             data["prediction_horizon"] = int(data["prediction_horizon"])
         return data, exact
@@ -426,7 +508,7 @@ def _series(entity: EntityState, factors: Mapping[str, float], allowed: Any) -> 
 
 
 def _power(entity: EntityState) -> list[Step]:
-    return _series(entity, {"W": 1, "kW": 1000}, Watts)
+    return _series(entity, POWER_UNITS, Watts)
 
 
 def _price(entity: EntityState, currency: str) -> list[Step]:
@@ -455,6 +537,15 @@ def _level(entity: EntityState) -> float:
     number = _number(entity)
     _check([number], Percent)
     return _share(number)
+
+
+def _power_now(entity: EntityState) -> float:
+    """In W, from the state."""
+    if (unit := _unit(entity)) not in POWER_UNITS:
+        raise SeriesError(f"its unit is {unit}, not {' or '.join(POWER_UNITS)}")
+    watts = _number(entity) * POWER_UNITS[unit]
+    _check([watts], Watts)
+    return watts
 
 
 def _correction(entity: EntityState) -> float:

@@ -56,7 +56,9 @@
               "battery_level": "Battery level",
               "reserve": "Reserve",
               "reserve_percent": "Fixed reserve",
-              "max_charge_w": "Highest charge power"
+              "max_charge_w": "Highest charge power",
+              "charge_power": "Highest charge power now",
+              "discharge_power": "Highest discharge power now"
             },
             "data_description": {
               "buy_price": "What you pay with everything included. The unit must be your currency per kWh or MWh, such as SEK/kWh.",
@@ -67,7 +69,9 @@
               "battery_level": "How full the battery is now, in %.",
               "reserve": "The lowest battery level, in %, both during the plan and at the end of it.",
               "reserve_percent": "Instead of an entity for the reserve. Fill in only one of them.",
-              "max_charge_w": "The most the battery can charge with. A fixed number, because the power that an inverter reports as available says nothing about later."
+              "max_charge_w": "The most the battery can usually charge with. Needed also with an entity below, because the power that an inverter reports as available says nothing about later.",
+              "charge_power": "Optional. What the inverter says that the battery can charge with right now, in W or kW. Used for the next half-hour of the plan, and then the fixed number applies.",
+              "discharge_power": "Optional. The same for discharging, before losses. Used for the next 2 hours of the plan, and then Highest discharge power under Battery and grid applies."
             }
           },
           "house": {
@@ -148,6 +152,7 @@
       "no_statistics": "{field}: {entity} has no long-term statistics.",
       "energy": "{field}: {entity} measures energy. Choose a power sensor in W or kW.",
       "not_power": "{field}: {entity} has the unit {unit}. Choose a power sensor in W or kW.",
+      "no_unit": "{field}: {entity} has no unit. It must be in W or kW.",
       "not_temperature": "{field}: {entity} has the unit {unit}. Choose a sensor that measures temperature.",
       "no_load": "Fill in {total}, or both {field} and {other}. Otherwise WattPlan has nothing to learn from.",
       "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own.",
@@ -206,7 +211,9 @@
               "battery_level": "Battery level",
               "reserve": "Reserve",
               "reserve_percent": "Fixed reserve",
-              "max_charge_w": "Highest charge power"
+              "max_charge_w": "Highest charge power",
+              "charge_power": "Highest charge power now",
+              "discharge_power": "Highest discharge power now"
             },
             "data_description": {
               "buy_price": "What you pay with everything included. The unit must be your currency per kWh or MWh, such as SEK/kWh.",
@@ -217,7 +224,9 @@
               "battery_level": "How full the battery is now, in %.",
               "reserve": "The lowest battery level, in %, both during the plan and at the end of it.",
               "reserve_percent": "Instead of an entity for the reserve. Fill in only one of them.",
-              "max_charge_w": "The most the battery can charge with. A fixed number, because the power that an inverter reports as available says nothing about later."
+              "max_charge_w": "The most the battery can usually charge with. Needed also with an entity below, because the power that an inverter reports as available says nothing about later.",
+              "charge_power": "Optional. What the inverter says that the battery can charge with right now, in W or kW. Used for the next half-hour of the plan, and then the fixed number applies.",
+              "discharge_power": "Optional. The same for discharging, before losses. Used for the next 2 hours of the plan, and then Highest discharge power under Battery and grid applies."
             }
           },
           "house": {
@@ -298,6 +307,7 @@
       "no_statistics": "{field}: {entity} has no long-term statistics.",
       "energy": "{field}: {entity} measures energy. Choose a power sensor in W or kW.",
       "not_power": "{field}: {entity} has the unit {unit}. Choose a power sensor in W or kW.",
+      "no_unit": "{field}: {entity} has no unit. It must be in W or kW.",
       "not_temperature": "{field}: {entity} has the unit {unit}. Choose a sensor that measures temperature.",
       "no_load": "Fill in {total}, or both {field} and {other}. Otherwise WattPlan has nothing to learn from.",
       "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own.",

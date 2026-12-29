@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NamedTuple
 
 from .models import MAX_HORIZON, SLOT_MINUTES, PlanRequest, PlanResult, quarter_hour
-from .sources import Built, Problems
+from .sources import READING_COUNTS, Built, Problems
 
 type Reason = Literal[
     "start",
@@ -87,7 +87,12 @@ def reason_to_plan(
 
 
 def _entities(problems: Problems) -> set[str]:
-    return {problem["entity_id"] for problem in problems.values() if problem["entity_id"]}
+    """Those that give a new plan when they are back. What the battery can do right now does not."""
+    return {
+        problem["entity_id"]
+        for source, problem in problems.items()
+        if problem["entity_id"] and source not in READING_COUNTS
+    }
 
 
 class _Shared:

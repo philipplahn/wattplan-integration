@@ -11,6 +11,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
     OptionsFlowWithReload,
 )
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
@@ -41,6 +42,7 @@ from .const import (
 )
 from .coordinator import build_house, build_planning, build_settings, build_sources
 from .core.models import HouseSensors, Planning, Settings, Sources
+from .core.sources import POWER_UNITS, READING_COUNTS
 from .load_forecast import async_find_faults
 
 
@@ -173,12 +175,29 @@ def _options(user_input: Mapping[str, Any]) -> dict[str, Any]:
     return found | {PLANNING: dict(user_input[PLANNING])}
 
 
+def _wrong_power(hass: HomeAssistant, sources: Sources) -> tuple[str, str, str | None] | None:
+    """The first field, its entity and the unit, if that is not one for power.
+
+    An entity that is not there yet, or has no value and no unit, may still be right.
+    """
+    for name in READING_COUNTS:
+        entity_id = getattr(sources, name)
+        if entity_id is None or (state := hass.states.get(entity_id)) is None:
+            continue
+        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+        if unit is None and state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            continue
+        if unit not in POWER_UNITS:
+            return name, entity_id, unit
+    return None
+
+
 async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Problem | None:
     key_of = {name: key for key, options in SECTIONS.items() for name in options}
     key_of |= dict.fromkeys(Sources.model_fields, SOURCES)
     key_of |= dict.fromkeys(HouseSensors.model_fields, HOUSE)
     key_of |= dict.fromkeys(Planning.model_fields, PLANNING)
-    first, missing, faults = None, None, {}
+    first, missing, wrong_power, faults = None, None, None, {}
     try:
         build_settings(hass, options)
         sources, house = build_sources(options), build_house(options)
@@ -187,9 +206,11 @@ async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Prob
         first = err.errors()[0]
     else:
         missing = planning.missing(sources, house)
-        if missing is None and house.learns:
+        if missing is None:
+            wrong_power = _wrong_power(hass, sources)
+        if missing is None and wrong_power is None and house.learns:
             faults = await async_find_faults(hass, house)
-        if missing is None and not faults:
+        if missing is None and wrong_power is None and not faults:
             return None
 
     texts = await async_get_translations(hass, hass.config.language, "config", {DOMAIN})
@@ -207,6 +228,11 @@ async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Prob
         return Problem(
             SOURCES, kind, {"field": display_name(missing), "option": display_name("by_itself")}
         )
+
+    if wrong_power is not None:
+        name, entity_id, unit = wrong_power
+        placeholders = {"field": display_name(name), "entity": entity_id, "unit": unit or ""}
+        return Problem(SOURCES, "not_power" if unit else "no_unit", placeholders)
 
     if first is None:
         name, entity_id = next(both for both in house.with_statistics if both[1] in faults)
