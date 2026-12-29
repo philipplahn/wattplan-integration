@@ -1,53 +1,41 @@
 # WattPlan for Home Assistant
 
-WattPlan calculates the cheapest charge and discharge schedule for a home battery, quarter-hour by quarter-hour, from the electricity prices and your forecasts of load and solar production. It can also work out when an electric car should charge.
+WattPlan plans when your home battery should charge, discharge and rest, so that your electricity costs as little as possible. It is for homes with prices that change over the day, with or without solar panels and an electric car, and can learn how much electricity the house uses. **WattPlan never controls anything:** it shows a plan as sensors, and your own automations control the equipment.
 
-**WattPlan never controls anything.** It shows a plan as sensors, and your own automations decide what to do with it.
+## An example
 
-This is the integration. It makes the same plans as [the app](https://github.com/philipplahn/wattplan-app), but needs neither HTTP nor MQTT. You only need one of them.
+![A winter day. The battery charges at night and around noon, when the price is low, and covers the house in the morning and the evening, when it is high.](pictures/winter.png)
 
-## A hobby project
+In winter, the battery charges from the grid when the price is low, and covers the house when it is high.
 
-WattPlan is a hobby project, free for anyone to use, change and share under the MIT licence. It comes with no warranty and no promise of support or updates, and the repository may be removed at any time. If you depend on it, keep your own copy.
+![A summer day. The battery charges from the sun when the price is lowest, and discharges in the evening, when it is highest.](pictures/summer.png)
 
-WattPlan only suggests a plan and never controls anything. What you do with the plan, and how your battery or charger is controlled, is your own responsibility.
+In summer, it leaves room for the sun, waits for the lowest price before it charges, and sells in the evening.
+
+The prices, the house and the sun are invented. The plans are WattPlan's own, for a battery of 10 kWh and 5 kW that may go down to 10 %.
+
+## Is it for you?
+
+You need:
+
+- a battery that Home Assistant can control
+- entities with the prices ahead, both what you pay and what you get when you sell
+- an automation that acts on the plan. There is an example below, to fit to your inverter.
+
+WattPlan is not a finished control for a certain brand. It plans one battery, and does not know about fees for your highest power.
+
+It has only been used in one home, on an amd64 machine. The learned load is tested on one house, with a ground-source heat pump, during one autumn. Summer, air conditioning, direct electric heating and district heating are not tested.
 
 ## Install
 
 You need Home Assistant 2026.12 or later.
 
 1. In HACS, open the top-right menu, select **Custom repositories**, and add `https://github.com/philipplahn/wattplan-integration` with the type **Integration**. Then download **WattPlan**. Without HACS, copy the folder `custom_components/wattplan` to the folder `custom_components` next to your `configuration.yaml`.
-2. Restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration** and select **WattPlan**.
-4. Fill in your battery and your grid connection. The default values are only examples.
+2. Restart Home Assistant. Do that after every update too.
 
-**Restart Home Assistant after every update too.** Until then, the old version keeps running. The last plan is still there after the restart, except after the update to 0.8.0.
+## Get started
 
-To try it next to the app, give it another name in the form, such as "WattPlan test". Its sensors are then called `sensor.wattplan_test_battery_power` and so on.
-
-## Choose your entities
-
-WattPlan can read what it needs from entities that you choose under **Sources** in the form. Everything there is optional: what you leave out, your automation must send itself.
-
-| Source | What it needs |
-|---|---|
-| Buy price, sell price | A price for each time, per kWh or MWh. The unit must use the currency in Home Assistant's own settings, such as `SEK/kWh` or `EUR/MWh`. `kr/kWh` and `öre/kWh` are refused |
-| Load forecast | The power that the house will use at each time, without the car, in `W` or `kW`. Leave it empty to [let WattPlan learn the load](#let-wattplan-learn-the-load) |
-| Solar forecast | One or more forecasts, which are added together: two roofs, or today and tomorrow. Leave it empty if you have no solar panels |
-| Solar correction | A number from 0 to 10 that the solar forecast is multiplied by |
-| Battery level | The level now, in `%` |
-| Reserve | The lowest level during the plan and at its end, in `%`. An entity, or a fixed number |
-| Highest charge power | A fixed number in W |
-
-The prices and forecasts are read from an attribute of the entity:
-
-- `plan`: a list of `{start, value}`. Use this in your own template sensors.
-- `detailedForecast`, from Solcast.
-- `wh_period_15m`, from Open-Meteo Solar Forecast 0.1.33 or later.
-
-The times must have a time zone. A value applies until the next one starts, so quarter-hours, half-hours and hours all work. The plan ends where the first of the prices and the load ends, at most 36 hours ahead.
-
-A template sensor for the buy price can look like this. Here `sensor.my_prices` has the attribute `prices`, a list with `start` and `price`, and 25 % tax and a grid fee of 0.80 are added:
+**1. Prepare the prices.** WattPlan reads the attribute `plan` of a sensor: a list where each item has a `start`, with a time zone, and a `value`. Make template sensors with it from the prices that you have. In this one, for what you pay, `sensor.my_prices` has the attribute `prices`, a list with `start` and `price`, and 25 % tax and a grid fee of 0.80 are added:
 
 ```yaml
 template:
@@ -66,151 +54,73 @@ template:
             {{ found.rows }}
 ```
 
-### When an entity is unavailable
+Put it in `configuration.yaml`, with the currency in Home Assistant's settings. Add another one under the same `sensor:` for what you get when you sell, and restart.
 
-WattPlan goes on with the last value that it could read, and says so. How long depends on what it is:
+**2. Add WattPlan.** Go to **Settings > Devices & services > Add integration** and select **WattPlan**. Fill in:
 
-| Source | For how long |
+- **Battery and grid:** your own values. The ones that are there are only examples.
+- **When to plan:** leave **Plan by itself** on.
+- **Sources:** the two prices, the battery level now, the reserve that the battery must not go below (an entity or a fixed number), and its highest charge power. With solar panels, add a solar forecast. Those from Solcast and Open-Meteo Solar Forecast work as they are.
+- **Load forecast**, also under **Sources:** a sensor like the ones for the prices, in W or kW. Without one, choose your power sensors under **Learn the load** instead. WattPlan needs 2 days of their history before it can plan.
+- **Car** and **Advanced:** the costs suit SEK. With EUR, set **Margin to keep the car charging**, **Battery wear** and **Cost below the reserve** to about a tenth, or the battery will hardly be used.
+
+**3. Look at the plan.** `sensor.wattplan_status` becomes `optimal` within a minute. If it says `waiting` or `error`, its attribute `message` says why: select the sensor, and then **Details** in its menu. The other sensors show what is planned now, and the attribute `plan` has the rest. WattPlan makes a new plan every quarter-hour, and when something changes.
+
+## Act on the plan
+
+`battery_power` is `sensor.wattplan_battery_power`, and `grid_power` is `sensor.wattplan_grid_power`, both in W.
+
+| The plan | What the inverter should do |
 |---|---|
-| Prices | As long as they reach |
-| Load and solar forecast | 6 hours. After that there is no plan without a load forecast, but the solar production counts as 0 |
-| Battery level and reserve | 10 minutes. After that there is no plan |
-| Solar correction | No limit. If there never was a value, the forecast is used as it is |
+| `battery_power` is below 0 | Charge with that power |
+| Above 0, and `grid_power` is not below 0 | Cover the house's own load (self-consumption) |
+| Above 0, and `grid_power` is below 0 | Discharge to the grid too, limited to the planned export |
+| 0 | Rest: neither charge nor discharge |
+| Unavailable | Go back to the inverter's own mode |
 
-The time counts from when the entity could last be read. That it has said the same for a long time does not matter. An entity with the wrong unit or attribute counts as unavailable. After a restart WattPlan remembers no values, so the status can be `error` until all your entities are ready.
-
-`sensor.wattplan_status` has the attribute `sources` only when something is wrong. It names the entity, the problem, and how old the data in use is:
-
-```json
-{"solar": {"entity_id": "sensor.x", "problem": "unavailable", "using_data_from": "2026-12-29T04:30:00+01:00"}}
-```
-
-## Let WattPlan learn the load
-
-WattPlan can make the load forecast itself. It learns how your house uses electricity from the statistics that Home Assistant already has, and follows the weather forecast. Choose the sensors under **Learn the load** in the form:
-
-| Field | What it needs |
-|---|---|
-| Total load of the house | The grid, solar and battery sensors are then not used. If this sensor is new, and those for the grid go back much longer, choose the grid, solar and battery instead, so that WattPlan can learn from the longer history |
-| Power from the grid, power to the grid | Both, if you do not choose a sensor for the total load. They are never negative: one sensor that is negative when you sell cannot be used for them |
-| Solar power, battery power | If you have solar panels or a battery. For the battery, also say if the power is positive when charging or discharging |
-| Car chargers | One or more. Left out of the house's load, because the car is planned separately. Keep everything else in the load, such as a sauna or a hot tub, since nothing else plans it |
-| Outdoor temperature, weather | Both are needed to follow the weather. The weather entity must have an hourly forecast |
-
-- All but the weather must be sensors with **long-term statistics**, which means that they have a `state_class`. They must measure power in W or kW, not energy in kWh. The form names a sensor that cannot be used.
-- **Measure solar and battery power on the AC side.** Otherwise the inverter's losses end up in the load of the house. A sensor for the total load avoids this.
-- If you have replaced a solar sensor or a charger, choose both the old and the new one.
-
-A load forecast in the request, or from an entity under **Sources**, is always used before the learned one.
-
-| History | Forecast |
-|---|---|
-| Under 2 days | None. The message says that the house is still being learned |
-| Under 14 days, or no outdoor temperature or weather | The average of each hour over the last 7 days |
-| 14 days or more | Learned, from up to 400 days |
-
-Once a day, WattPlan compares what it has learned with the 7-day average, and uses the average while that is clearly better. `sensor.wattplan_load_forecast` shows how wrong both of them have been.
-
-**What is not tested:** the model is tested on one house, with a ground-source heat pump, during one autumn, and with the measured temperature instead of a weather forecast. Summer, air conditioning, direct electric heating and district heating are not tested. A better load forecast does not have to give lower costs.
-
-## Make a plan
-
-WattPlan makes a plan when an automation calls the action `wattplan.plan`. Do that every 15 minutes:
+Every inverter is different, so `script.my_inverter` is a script that you write yourself. It gets a `mode`, which is one of `charge`, `self_consumption`, `discharge`, `rest` and `automatic` (the inverter's own), the battery's `power` for `charge` and `discharge`, and the highest `export` for `discharge`, both in W. Paste this in a new automation with **Edit in YAML**, and test it while you watch. It counts an export below 100 W as none:
 
 ```yaml
+alias: Battery follows WattPlan
+mode: queued
 triggers:
-  - trigger: time_pattern
-    minutes: "/15"
-    seconds: 20
+  - trigger: state
+    entity_id:
+      - sensor.wattplan_battery_power
+      - sensor.wattplan_grid_power
+    to: null
+  - trigger: homeassistant
+    event: start
 actions:
-  - action: wattplan.plan
+  - delay: "00:00:01"  # so that both sensors are from the same plan
+  - action: script.my_inverter
+    data:
+      mode: >
+        {% set power = states('sensor.wattplan_battery_power') %}
+        {% set grid = states('sensor.wattplan_grid_power') | float(0) %}
+        {% if not is_number(power) %}automatic
+        {% elif power | float < 0 %}charge
+        {% elif power | float == 0 %}rest
+        {% elif grid < -100 %}discharge
+        {% else %}self_consumption{% endif %}
+      power: "{{ states('sensor.wattplan_battery_power') | float(0) | abs }}"
+      export: "{{ [0, 0 - states('sensor.wattplan_grid_power') | float(0)] | max }}"
 ```
 
-You can also send some or all of the data yourself. **What you send always wins over the entities.** With everything in the request, no entity is read:
+## How it works
 
-```yaml
-- action: wattplan.plan
-  data:
-    request: "{{ my_data }}"
-  response_variable: wattplan_answer
-```
+Everything runs inside Home Assistant, and nothing is sent anywhere. The solver [HiGHS](https://highs.dev) looks for the cheapest plan for the time that has known prices, at most 36 hours. It counts with losses, wear, the reserve, and the limits of the battery, the inverter and the grid connection. A car is planned before the battery, and is then a part of the load. When there is no valid plan, the sensors say so instead of showing an old one as new.
 
-`request` is an object with any of these fields:
+## More
 
-```json
-{
-  "prediction_horizon": 96,
-  "soc_init": 0.55,
-  "soc_final": 0.20,
-  "battery_minimum_state_of_charge": 0.10,
-  "battery_charge_power_max": 8000,
-  "load_power_forecast": [600, 550, ...],
-  "pv_power_forecast": [0, 0, ...],
-  "load_cost_forecast": [1.45, 1.40, ...],
-  "prod_price_forecast": [0.60, 0.55, ...],
-  "battery_discharge_availability": [1, 1, ...]
-}
-```
+[DOCS.md](DOCS.md) is the reference: all formats and options, the learned load, the car, how to send your own data, and what to do when something is wrong.
 
-- Every list has `prediction_horizon` values (8 to 144), one per quarter-hour. The first one is for the quarter-hour we are in now. Leave out `prediction_horizon` to let the prices and the load decide how long the plan is.
-- Powers are in W, prices in your currency per kWh and battery levels from 0 to 1.
-- `load_cost_forecast` is what you pay with everything included, and `prod_price_forecast` is what you get for what you sell.
-- `soc_final` is the lowest battery level at the end of the plan.
-- `battery_discharge_availability` is 0 where the battery must not discharge, otherwise 1. Leave it out if the battery may always discharge.
+## A hobby project
 
-If you have an electric car, add the object `ev`. It is the same as in the app, see [The car](https://github.com/philipplahn/wattplan-app/blob/main/wattplan/DOCS.md#the-car).
+WattPlan is a hobby project, free for anyone to use, change and share under the MIT licence. It comes with no warranty and no promise of support or updates, and the repository may be removed at any time. If you depend on it, keep your own copy.
 
-**With `"power_adjustable": false`, which is the default, the charger needs load balancing of its own.** The plan keeps the whole house below `Highest power from the grid` and may then count on less than the car's full power. WattPlan cannot tell the charger that, so it charges at full power unless something else holds it back, and the main fuse can blow.
+WattPlan only suggests a plan and never controls anything. What you do with the plan, and how your battery or charger is controlled, is your own responsibility.
 
-The sensors are updated before the action returns. The response is optional and has the whole plan. If a field is wrong, or is neither in the request nor among your sources, the action fails with a message that names it. If no plan can be made, as when an entity is unavailable, the action does not fail: `status` is then `error`, and `message` says why.
+## Licence
 
-### What would another schedule cost?
-
-`wattplan.evaluate` prices a schedule of your own with the same rules. It takes the same `request`, and `battery_w`: a list of battery powers in W, positive when discharging. What is not in the request is read from your entities here too. It never changes the sensors.
-
-## Read the result
-
-| Sensor | Shows |
-|---|---|
-| `sensor.wattplan_battery_power` | Planned battery power now, in W. Positive when discharging |
-| `sensor.wattplan_grid_power` | Planned grid power now, in W. Positive when you buy |
-| `sensor.wattplan_soc` | Planned battery level at the end of this quarter-hour, in % |
-| `sensor.wattplan_cost` | Cost of the whole plan, in your currency |
-| `sensor.wattplan_ev_power` | Planned car power now, in W |
-| `sensor.wattplan_load_forecast` | The learned load now, in W. Only there if you have chosen sensors to learn from |
-| `sensor.wattplan_status` | How the last plan went |
-
-The sensors move to the next quarter-hour by themselves. Most have the whole plan in the attribute `plan`, which is not saved in the history.
-
-`sensor.wattplan_load_forecast` has one value per hour in `plan`, and these attributes too. It is unavailable when there is no forecast, or when the last one is more than 6 hours old.
-
-| Attribute | Shows |
-|---|---|
-| `method` | `learned` or `average` |
-| `days_used` | How many days of history the forecast is made from |
-| `made_at` | When the forecast was made |
-| `error_percent` | How wrong the learned forecast of the total energy has been over the last 14 days |
-| `average_error_percent` | The same for the 7-day average. Neither has a value until there are enough days to compare |
-
-| Status | Meaning |
-|---|---|
-| `waiting` | No plan yet |
-| `optimal`, `feasible` | From the last plan. `feasible` means that time ran out before the plan was proven to be the cheapest |
-| `error` | The last calculation failed. The other sensors still show the last good plan |
-| `stale` | No good plan for 40 minutes, or the plan has run out. The other sensors are unavailable |
-
-`status` changes last, so an automation that starts with it can read the other sensors at once. [The app's page](https://github.com/philipplahn/wattplan-app#act-on-it) has examples of automations for a battery and a car. They work here too.
-
-**Unavailable means that WattPlan does not know.** Let the battery run by itself then, and let the car charge.
-
-## Options
-
-Select the gear on the integration's page to change the options. WattPlan reloads by itself. After a change, the status is `waiting` until there is a new plan.
-
-Any currency works, as long as every price uses the same one. Nothing is converted. The unit of `sensor.wattplan_cost` is the currency in Home Assistant's own settings. **If you change the currency there, reload WattPlan** from the menu on the integration's page, or the sensor keeps the old unit and your prices are refused.
-
-The defaults for `Battery wear`, `Margin to keep the car charging` and `Cost below the reserve` suit SEK. With EUR, set them to about a tenth, or the battery will hardly be used.
-
-## When something is wrong
-
-Select **Download diagnostics** in the menu on the integration's page. The file has your options with the entity IDs you chose, the last request as it was built from them, the last answer, the last error, and the learned load with the weather forecast that it used. That is your own data, such as how much electricity you use and when. It only leaves Home Assistant when you download it, so think before you share it.
+MIT, see [LICENSE](LICENSE).

@@ -20,6 +20,7 @@ from pydantic_core import PydanticCustomError
 SLOT_MINUTES = 15
 SLOT_HOURS = SLOT_MINUTES / 60
 MIN_HORIZON, MAX_HORIZON = 8, 144  # quarter-hours in a plan
+SHORTEST_FIRST = timedelta(minutes=1)  # of a quarter-hour that has begun
 
 Fraction = Annotated[float, Field(ge=0, le=1)]
 # The upper bounds only catch nonsense, such as a value in the wrong unit.
@@ -33,6 +34,11 @@ def on_a_quarter_hour(value: datetime) -> datetime:
     if value.minute % SLOT_MINUTES or value.second or value.microsecond:
         raise ValueError("start must be on a whole quarter-hour")
     return value
+
+
+def _time_between(start: datetime, end: datetime) -> timedelta:
+    """In UTC, because between two local times the clocks can change."""
+    return end.astimezone(UTC) - start.astimezone(UTC)
 
 
 EvMode = Literal["external", "planned"]
@@ -99,6 +105,8 @@ class PlanRequest(BaseModel):
     # Declared first: the list validators below need it.
     prediction_horizon: Annotated[int, Field(ge=MIN_HORIZON, le=MAX_HORIZON)]
     start: AwareDatetime
+    # When soc_init was read, in the first quarter-hour. Only what is left of it then counts.
+    planned_at: AwareDatetime | None = None
     soc_init: Fraction
     soc_final: Fraction
     battery_minimum_state_of_charge: Fraction
@@ -118,6 +126,20 @@ class PlanRequest(BaseModel):
     @classmethod
     def _on_a_quarter_hour(cls, value: datetime) -> datetime:
         return on_a_quarter_hour(value)
+
+    @field_validator("planned_at")
+    @classmethod
+    def _in_the_first_quarter_hour(
+        cls, value: datetime | None, info: ValidationInfo
+    ) -> datetime | None:
+        start = info.data.get("start")  # missing if it was itself invalid
+        if value is not None and start is not None:
+            passed = _time_between(start, value)
+            if not timedelta(0) <= passed < timedelta(minutes=SLOT_MINUTES):
+                raise ValueError(
+                    f"planned_at must be from start until less than {SLOT_MINUTES} minutes later"
+                )
+        return value
 
     @field_validator(
         "load_power_forecast",
@@ -150,6 +172,18 @@ class PlanRequest(BaseModel):
         if self.soc_min_forecast is not None:
             return self.soc_min_forecast
         return [self.battery_minimum_state_of_charge] * self.prediction_horizon
+
+    @property
+    def slot_hours(self) -> list[float]:
+        """How long each quarter-hour is, in hours. Always use it to turn power into energy.
+
+        Only the first one can be shorter, when the plan was made after it had begun.
+        """
+        first = SLOT_HOURS
+        if self.planned_at is not None:
+            left = timedelta(minutes=SLOT_MINUTES) - _time_between(self.start, self.planned_at)
+            first = max(left, SHORTEST_FIRST) / timedelta(hours=1)
+        return [first] + [SLOT_HOURS] * (self.prediction_horizon - 1)
 
 
 def utc_now() -> datetime:
@@ -246,6 +280,11 @@ class EvSession(BaseModel):
     @property
     def prediction_horizon(self) -> int:
         return len(self.ev_energy_wh)
+
+    @property
+    def slot_hours(self) -> list[float]:
+        """As in a plan request. All of them have passed, so they are whole."""
+        return [SLOT_HOURS] * self.prediction_horizon
 
     @property
     def ev(self) -> EvRequest:
@@ -441,6 +480,30 @@ class HouseSensors(BaseModel):
         return [id_ for name, id_ in self.with_statistics if name != "outdoor_temperature"]
 
 
+class Planning(BaseModel):
+    """If the integration decides itself when to plan. Not in the app.
+
+    Not in Settings, because it does not affect the solver.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    by_itself: bool = False
+
+    def missing(self, sources: Sources, house: HouseSensors) -> str | None:
+        """The first field in Sources that is needed and not there. The sun is not: a house without
+        solar panels has no forecast."""
+        there = {
+            "buy_price": sources.buy_price,
+            "sell_price": sources.sell_price,
+            "load": sources.load or house.learns,
+            "battery_level": sources.battery_level,
+            "reserve": sources.reserve or sources.reserve_percent is not None,
+            "max_charge_w": sources.max_charge_w is not None,
+        }
+        return next((name for name, value in there.items() if self.by_itself and not value), None)
+
+
 class Broker(BaseModel):
     """How to reach the MQTT broker."""
 
@@ -512,6 +575,7 @@ class SensorMemory(BaseModel):
     calculated_at: AwareDatetime | None = None
     failure: str | None = None
     sources: dict[str, dict[str, str | None]] = {}  # only in the integration
+    reason: str | None = None  # why the plan was made, when WattPlan plans by itself
 
 
 class Violation(BaseModel):

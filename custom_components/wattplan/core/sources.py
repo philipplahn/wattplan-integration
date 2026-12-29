@@ -78,14 +78,18 @@ class EntityState(NamedTuple):
 class Built[Body: PlanBody](NamedTuple):
     """The request, or why there is none. `problems` is what to say in `sources`.
 
-    `unknown` is the fields that WattPlan does not know, and so did not use. One of them can be a
-    misspelled field that was read from an entity instead. Empty for a full request.
+    `not_ready` if it is only because entities, or the learned load, have no values yet, as after a
+    start. `unknown` is the fields that WattPlan does not know, and so did not use. One of them can
+    be a misspelled field that was read from an entity instead. Empty for a full request. `built_at`
+    is when, because a request can wait for the one before it.
     """
 
     body: Body | None
     message: str
     problems: Problems
     unknown: tuple[str, ...] = ()
+    not_ready: bool = False
+    built_at: datetime | None = None
 
 
 class Learned(NamedTuple):
@@ -108,6 +112,10 @@ class _Reading(NamedTuple):
     expired: datetime | None = None  # when the old value was too old
 
     @property
+    def not_ready(self) -> bool:
+        return self.problem in ("missing", "unavailable", "unknown")
+
+    @property
     def label(self) -> str:
         return f"{self.entity_id} ({self.problem})" if self.problem else self.entity_id
 
@@ -115,7 +123,7 @@ class _Reading(NamedTuple):
     def explanation(self) -> str:
         if self.problem == "missing":
             text = f"{self.entity_id} does not exist"
-        elif self.problem in ("unavailable", "unknown"):
+        elif self.not_ready:
             text = f"{self.entity_id} is {self.problem}"
         else:
             text = f"{self.entity_id} cannot be used: {self.problem}"
@@ -206,6 +214,7 @@ class SourceReader:
         limit = data.get("prediction_horizon", MAX_HORIZON)
         problems: Problems = {}
         errors: list[str] = []
+        wrong = False  # with something else than that it is not ready
 
         def read(source: str) -> list[_Reading]:
             found = [self._read(source, id_, get_state(id_), now) for id_ in self._entities[source]]
@@ -214,8 +223,10 @@ class SourceReader:
             return found
 
         def read_needed(source: str) -> _Reading:
+            nonlocal wrong
             (reading,) = read(source)
             if reading.value is None:
+                wrong |= not reading.not_ready
                 errors.append(reading.explanation)
             return reading
 
@@ -246,11 +257,14 @@ class SourceReader:
                 length = plan_length(start, needed, limit if exact else MIN_HORIZON)
             except SeriesError as err:
                 errors.append(str(err))
+                wrong = True
         if "pv_power_forecast" not in data:
             readings = read("solar")
             # An entity that was never read may just not be ready yet. If its last value is too
             # old, the plan goes on without it, and says so.
-            errors += [r.explanation for r in readings if r.value is None and r.expired is None]
+            never_read = [r for r in readings if r.value is None and r.expired is None]
+            errors += [r.explanation for r in never_read]
+            wrong |= not all(r.not_ready for r in never_read)
             # Minutes without a value count as 0, also in a quarter-hour that has one.
             roofs = [
                 quarter_hours(r.value, start, length, whole=True)
@@ -265,7 +279,7 @@ class SourceReader:
             factor = next((r.value for r in correction if r.value is not None), 1)
             data["pv_power_forecast"] = [(value or 0) * factor for value in total]
         if errors:
-            return Built(None, ". ".join(errors), problems, unknown)
+            return Built(None, ". ".join(errors), problems, unknown, not_ready=not wrong)
 
         data.setdefault("battery_discharge_availability", [1] * length)
         data["prediction_horizon"] = length
@@ -282,7 +296,10 @@ class SourceReader:
         Raises RequestError for all that is wrong with it, whatever the entities say. True if the
         plan must have exactly that length.
         """
-        data = {"start": quarter_hour(now), **request}
+        data = dict(request)
+        if not {"start", "planned_at"} & data.keys():
+            data["planned_at"] = now  # the battery level is from now too
+        data.setdefault("start", quarter_hour(now))
         powers = data.get("battery_w")  # a schedule to price cannot be made shorter
         exact = "prediction_horizon" in data or isinstance(powers, list)
         lists = [powers, *(data.get(name) for name in LISTS)]

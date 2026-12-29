@@ -39,14 +39,15 @@ def price_schedule(
     """Follow the battery level and the cost through a schedule, without checking limits."""
     slots = []
     soc = request.soc_init
-    for t, start in enumerate(slot_starts(request, settings)):
+    starts = slot_starts(request, settings)
+    for t, (start, hours) in enumerate(zip(starts, request.slot_hours, strict=True)):
         power = battery_w[t]
         charge, discharge = max(-power, 0.0), max(power, 0.0)
         stored_w = charge * settings.charge_efficiency - discharge / settings.discharge_efficiency
-        soc += stored_w * SLOT_HOURS / settings.battery_capacity_wh
+        soc += stored_w * hours / settings.battery_capacity_wh
         grid = request.load_power_forecast[t] - request.pv_power_forecast[t] - power
         price = request.load_cost_forecast[t] if grid > 0 else request.prod_price_forecast[t]
-        cost = (grid * price + discharge * settings.wear_cost_per_kwh) * SLOT_HOURS / 1000
+        cost = (grid * price + discharge * settings.wear_cost_per_kwh) * hours / 1000
         slots.append(Slot(start=start, battery_w=power, grid_w=grid, soc=soc, cost=cost))
     return slots
 
@@ -57,12 +58,17 @@ def car_sun(house: HouseWithCar, ev_w: Sequence[float]) -> list[float]:
     return [min(max(pv - load, 0), power) for pv, load, power in forecast]
 
 
+def _energy_wh(house: HouseWithCar, powers_w: Sequence[float]) -> float:
+    return sum(w * hours for w, hours in zip(powers_w, house.slot_hours, strict=True))
+
+
 def car_cost(house: HouseWithCar, ev_w: Sequence[float]) -> float:
     """What the car's energy costs. Solar surplus would otherwise be sold, so it costs that."""
     cost = 0.0
-    for t, (power, sun) in enumerate(zip(ev_w, car_sun(house, ev_w), strict=True)):
+    powers = zip(ev_w, car_sun(house, ev_w), house.slot_hours, strict=True)
+    for t, (power, sun, hours) in enumerate(powers):
         value = sun * house.prod_price_forecast[t] + (power - sun) * house.load_cost_forecast[t]
-        cost += value * SLOT_HOURS / 1000
+        cost += value * hours / 1000
     return cost
 
 
@@ -89,8 +95,8 @@ def ev_figures(house: PlanRequest, car: EvSchedule | None) -> dict:
         return {}
     return {
         "ev_mode": house.ev.mode,
-        "ev_energy_wh": sum(car.ev_w) * SLOT_HOURS,
-        "ev_sun_wh": sum(car_sun(house, car.ev_w)) * SLOT_HOURS,
+        "ev_energy_wh": _energy_wh(house, car.ev_w),
+        "ev_sun_wh": _energy_wh(house, car_sun(house, car.ev_w)),
         "ev_cost": car_cost(house, car.ev_w),
         "ev_shortfall_wh": car.shortfall_wh,
         "ev_waiting_wh": car.waiting_wh,

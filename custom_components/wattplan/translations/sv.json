@@ -34,9 +34,19 @@
               "inverter_max_w": "Högsta effekt genom växelriktaren, åt båda hållen."
             }
           },
+          "planning": {
+            "name": "När planen görs",
+            "description": "WattPlan gör en ny plan varje kvart, och när priser, prognoser, batterinivån eller reserven ändras. Det styr fortfarande ingenting: dina automationer följer planen.",
+            "data": {
+              "by_itself": "Planera själv"
+            },
+            "data_description": {
+              "by_itself": "Då behövs alla källor nedan, utom för solen, och förbrukningen kan läras in i stället. Stäng av om din automation anropar WattPlan och skickar uppgifterna."
+            }
+          },
           "sources": {
             "name": "Källor",
-            "description": "Här läser WattPlan det som inte finns i förfrågan. Allt är valfritt: utelämna det som din automation skickar själv.",
+            "description": "Här läser WattPlan det som inte finns i förfrågan. Utan \"Planera själv\" är allt valfritt: utelämna det som din automation skickar själv.",
             "data": {
               "buy_price": "Köppris",
               "sell_price": "Säljpris",
@@ -140,7 +150,9 @@
       "not_power": "{field}: {entity} har enheten {unit}. Välj en effektsensor i W eller kW.",
       "not_temperature": "{field}: {entity} har enheten {unit}. Välj en sensor som mäter temperatur.",
       "no_load": "Fyll i {total}, eller både {field} och {other}. Annars har WattPlan inget att lära av.",
-      "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor."
+      "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor.",
+      "missing": "{field} saknas. Fyll i fältet, eller stäng av \"{option}\" och skicka uppgifterna själv.",
+      "missing_load": "{field} saknas. Fyll i den, eller välj sensorer under Lär förbrukningen. Annars kan du stänga av \"{option}\" och skicka uppgifterna själv."
     }
   },
   "options": {
@@ -172,9 +184,19 @@
               "inverter_max_w": "Högsta effekt genom växelriktaren, åt båda hållen."
             }
           },
+          "planning": {
+            "name": "När planen görs",
+            "description": "WattPlan gör en ny plan varje kvart, och när priser, prognoser, batterinivån eller reserven ändras. Det styr fortfarande ingenting: dina automationer följer planen.",
+            "data": {
+              "by_itself": "Planera själv"
+            },
+            "data_description": {
+              "by_itself": "Då behövs alla källor nedan, utom för solen, och förbrukningen kan läras in i stället. Stäng av om din automation anropar WattPlan och skickar uppgifterna."
+            }
+          },
           "sources": {
             "name": "Källor",
-            "description": "Här läser WattPlan det som inte finns i förfrågan. Allt är valfritt: utelämna det som din automation skickar själv.",
+            "description": "Här läser WattPlan det som inte finns i förfrågan. Utan \"Planera själv\" är allt valfritt: utelämna det som din automation skickar själv.",
             "data": {
               "buy_price": "Köppris",
               "sell_price": "Säljpris",
@@ -278,10 +300,15 @@
       "not_power": "{field}: {entity} har enheten {unit}. Välj en effektsensor i W eller kW.",
       "not_temperature": "{field}: {entity} har enheten {unit}. Välj en sensor som mäter temperatur.",
       "no_load": "Fyll i {total}, eller både {field} och {other}. Annars har WattPlan inget att lära av.",
-      "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor."
+      "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor.",
+      "missing": "{field} saknas. Fyll i fältet, eller stäng av \"{option}\" och skicka uppgifterna själv.",
+      "missing_load": "{field} saknas. Fyll i den, eller välj sensorer under Lär förbrukningen. Annars kan du stänga av \"{option}\" och skicka uppgifterna själv."
     }
   },
   "exceptions": {
+    "only_ev": {
+      "message": "WattPlan planerar själv, så anropet kan bara innehålla ev, och inte: {fields}. Stäng av \"Planera själv\" i alternativen för att skicka egna data."
+    },
     "not_loaded": {
       "message": "WattPlan är inte laddat. Kontrollera det under Inställningar > Enheter och tjänster."
     },
@@ -296,7 +323,7 @@
       "fields": {
         "request": {
           "name": "Förfrågan",
-          "description": "Valfritt. Det du utelämnar läses från entiteterna under Källor i alternativen. Fälten är desamma som i WattPlan-appen: priser, prognoser, batteriets läge och bilen."
+          "description": "Valfritt. När \"Planera själv\" är på kan den bara innehålla bilen, som ev. Annars gäller att det du utelämnar läses från entiteterna under Källor i alternativen. Fälten är planens längd, batterinivån och dess gränser, prognoserna för förbrukning och sol, priserna och bilen."
         }
       }
     },
@@ -306,7 +333,7 @@
       "fields": {
         "request": {
           "name": "Förfrågan",
-          "description": "Samma som när du gör en plan."
+          "description": "Valfritt. Alla fält godtas, även när \"Planera själv\" är på. Det du utelämnar läses från entiteterna under Källor i alternativen. En bil som skickades när en plan gjordes används inte här: skicka ev igen för att ta med den."
         },
         "battery_w": {
           "name": "Batterieffekt",

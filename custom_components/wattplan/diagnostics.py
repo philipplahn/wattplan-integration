@@ -30,6 +30,7 @@ async def async_get_config_entry_diagnostics(
         if coordinator.last_answer is not None:
             found["last_answer"] = coordinator.last_answer.model_dump(mode="json")
         found["last_error"] = coordinator.last_error
+        found["last_plans"] = list(coordinator.last_plans)
         if coordinator.last_problems:
             found["last_problems_with_entities"] = coordinator.last_problems
         if coordinator.forecaster is not None:

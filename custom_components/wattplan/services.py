@@ -53,7 +53,20 @@ def _answer(data: dict[str, Any], built: Built) -> dict[str, Any]:
 
 async def _async_plan(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call.hass)
-    built = _build(coordinator, PlanBody, call.data["request"])
+    request = call.data["request"]
+    if coordinator.planner is None:
+        built = _build(coordinator, PlanBody, request)
+    else:
+        if others := request.keys() - {"ev"}:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="only_ev",
+                translation_placeholders={"fields": ", ".join(sorted(map(str, others)))},
+            )
+        try:
+            built = coordinator.planner.build(request)
+        except RequestError as err:
+            raise ServiceValidationError(str(err)) from None
     result = await coordinator.async_plan(built)
     if result is None:
         raise _not_loaded()

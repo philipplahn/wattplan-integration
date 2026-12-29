@@ -34,9 +34,19 @@
               "inverter_max_w": "Highest power through the inverter, in both directions."
             }
           },
+          "planning": {
+            "name": "When to plan",
+            "description": "WattPlan makes a new plan every quarter-hour, and when prices, forecasts, the battery level or the reserve change. It still controls nothing: your automations act on the plan.",
+            "data": {
+              "by_itself": "Plan by itself"
+            },
+            "data_description": {
+              "by_itself": "All sources below are then needed, except for the sun, and the load can be learned instead. Turn it off if your automation calls WattPlan and sends the data."
+            }
+          },
           "sources": {
             "name": "Sources",
-            "description": "Where WattPlan reads what is not in the request. All are optional: leave out what your automation sends itself.",
+            "description": "Where WattPlan reads what is not in the request. Without \"Plan by itself\", all are optional: leave out what your automation sends itself.",
             "data": {
               "buy_price": "Buy price",
               "sell_price": "Sell price",
@@ -140,7 +150,9 @@
       "not_power": "{field}: {entity} has the unit {unit}. Choose a power sensor in W or kW.",
       "not_temperature": "{field}: {entity} has the unit {unit}. Choose a sensor that measures temperature.",
       "no_load": "Fill in {total}, or both {field} and {other}. Otherwise WattPlan has nothing to learn from.",
-      "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own."
+      "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own.",
+      "missing": "{field} is missing. Fill it in, or turn off \"{option}\" and send the data yourself.",
+      "missing_load": "{field} is missing. Fill it in, or choose sensors under Learn the load. The other way is to turn off \"{option}\" and send the data yourself."
     }
   },
   "options": {
@@ -172,9 +184,19 @@
               "inverter_max_w": "Highest power through the inverter, in both directions."
             }
           },
+          "planning": {
+            "name": "When to plan",
+            "description": "WattPlan makes a new plan every quarter-hour, and when prices, forecasts, the battery level or the reserve change. It still controls nothing: your automations act on the plan.",
+            "data": {
+              "by_itself": "Plan by itself"
+            },
+            "data_description": {
+              "by_itself": "All sources below are then needed, except for the sun, and the load can be learned instead. Turn it off if your automation calls WattPlan and sends the data."
+            }
+          },
           "sources": {
             "name": "Sources",
-            "description": "Where WattPlan reads what is not in the request. All are optional: leave out what your automation sends itself.",
+            "description": "Where WattPlan reads what is not in the request. Without \"Plan by itself\", all are optional: leave out what your automation sends itself.",
             "data": {
               "buy_price": "Buy price",
               "sell_price": "Sell price",
@@ -278,10 +300,15 @@
       "not_power": "{field}: {entity} has the unit {unit}. Choose a power sensor in W or kW.",
       "not_temperature": "{field}: {entity} has the unit {unit}. Choose a sensor that measures temperature.",
       "no_load": "Fill in {total}, or both {field} and {other}. Otherwise WattPlan has nothing to learn from.",
-      "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own."
+      "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own.",
+      "missing": "{field} is missing. Fill it in, or turn off \"{option}\" and send the data yourself.",
+      "missing_load": "{field} is missing. Fill it in, or choose sensors under Learn the load. The other way is to turn off \"{option}\" and send the data yourself."
     }
   },
   "exceptions": {
+    "only_ev": {
+      "message": "WattPlan plans by itself, so the request can only have ev, and not: {fields}. Turn off \"Plan by itself\" in the options to send your own data."
+    },
     "not_loaded": {
       "message": "WattPlan is not loaded. Check it under Settings > Devices & services."
     },
@@ -296,7 +323,7 @@
       "fields": {
         "request": {
           "name": "Request",
-          "description": "Optional. What you leave out is read from the entities under Sources in the options. The fields are the same as in the WattPlan app: prices, forecasts, the state of the battery and the car."
+          "description": "Optional. With \"Plan by itself\" on, it can only have the car, as ev. Otherwise, what you leave out is read from the entities under Sources in the options. The fields are the length of the plan, the battery level and its limits, the load and solar forecasts, the prices, and the car."
         }
       }
     },
@@ -306,7 +333,7 @@
       "fields": {
         "request": {
           "name": "Request",
-          "description": "The same as for making a plan."
+          "description": "Optional. All fields are accepted, also when \"Plan by itself\" is on. What you leave out is read from the entities under Sources in the options. A car that was sent when making a plan is not used here: send ev again to include it."
         },
         "battery_w": {
           "name": "Battery power",

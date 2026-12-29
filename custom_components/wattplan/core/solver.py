@@ -11,7 +11,7 @@ import highspy
 
 from .ev import add_car
 from .evaluate import baseline_cost, ev_figures, price_schedule, savings, show_car
-from .models import SLOT_HOURS, PlanRequest, PlanResult, Settings
+from .models import PlanRequest, PlanResult, Settings
 
 NOISE_KW = 1e-5  # powers below this are solver rounding
 EXACT_MISS_KWH = 1e-6  # gap when looking for the closest possible final level
@@ -79,7 +79,7 @@ class _Model:
         self.charge, self.discharge = [], []
         real_cost, penalty = [], []
         previous = min(req.soc_init * capacity, level_top)
-        for t in slots:
+        for t, hours in zip(slots, req.slot_hours, strict=True):
             pv = req.pv_power_forecast[t] / 1000
             # A car that follows the sun makes load and solar equal, except for rounding.
             need = _no_rounding(req.load_power_forecast[t] / 1000 - pv)
@@ -118,8 +118,8 @@ class _Model:
             h.addConstr(
                 level
                 == previous
-                + SLOT_HOURS * cfg.charge_efficiency * charge
-                - SLOT_HOURS / cfg.discharge_efficiency * discharge
+                + hours * cfg.charge_efficiency * charge
+                - hours / cfg.discharge_efficiency * discharge
             )
             h.addConstr(discharge - charge <= inverter - pv)
             h.addConstr(discharge - charge >= -inverter - pv)
@@ -129,13 +129,13 @@ class _Model:
             if soft_reserve:
                 missing = h.addVariable(0, reserve)
                 h.addConstr(level + missing >= reserve)
-                penalty.append(cfg.reserve_shortfall_cost * SLOT_HOURS * missing)
+                penalty.append(cfg.reserve_shortfall_cost * hours * missing)
             else:
                 h.addConstr(level >= reserve)
 
-            real_cost.append(SLOT_HOURS * req.load_cost_forecast[t] * imported)
-            real_cost.append(-SLOT_HOURS * req.prod_price_forecast[t] * exported)
-            real_cost.append(SLOT_HOURS * cfg.wear_cost_per_kwh * discharge)
+            real_cost.append(hours * req.load_cost_forecast[t] * imported)
+            real_cost.append(-hours * req.prod_price_forecast[t] * exported)
+            real_cost.append(hours * cfg.wear_cost_per_kwh * discharge)
             self.charge.append(charge)
             self.discharge.append(discharge)
             previous = level

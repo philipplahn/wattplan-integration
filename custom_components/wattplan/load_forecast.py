@@ -85,7 +85,9 @@ class LoadForecaster:
         self._task: asyncio.Task[None] | None = None
         self._show: Show | None = None  # the sensor, once it is there
         self._cancel_timer: CALLBACK_TYPE | None = None
+        self._unloaded = False  # no more timers
         self.memory = LoadMemory(sensors=sensors)
+        self.on_change: Callable[[], None] | None = None  # called after every attempt to learn
 
     @property
     def entity_id(self) -> str:
@@ -103,7 +105,14 @@ class LoadForecaster:
                     self.memory = memory
         except Exception as err:  # whatever is wrong with the file, it must not stop the setup
             _LOGGER.warning("The saved load forecast is not used, so a new one is made: %s", err)
+        self._entry.async_on_unload(self._async_unloaded)
         self._entry.async_on_unload(async_at_started(self._hass, self._started))
+
+    @callback
+    def _async_unloaded(self) -> None:
+        """Also when the setup fails, and then the sensor may still be there."""
+        self._unloaded = True
+        self._stop_timer()
 
     @callback
     def _started(self, _: HomeAssistant) -> None:
@@ -141,6 +150,8 @@ class LoadForecaster:
                 _LOGGER.exception("Could not make a load forecast")
             self.memory = self.memory.model_copy(update={"message": message})
         self._update_sensor()
+        if self.on_change is not None:
+            self.on_change()
 
     @callback
     def async_add_sensor(self, show: Show) -> CALLBACK_TYPE:
@@ -166,9 +177,10 @@ class LoadForecaster:
         if self._show is None:
             return
         now = dt_util.now()
-        self._cancel_timer = async_track_point_in_utc_time(
-            self._hass, self._update_sensor, next_hour_or(self._used_until, now)
-        )
+        if not self._unloaded:
+            self._cancel_timer = async_track_point_in_utc_time(
+                self._hass, self._update_sensor, next_hour_or(self._used_until, now)
+            )
         self._show(self._view(now), False)
 
     @property

@@ -1,3 +1,3 @@
 """WattPlan: the cheapest schedule for a home battery. It plans, it never controls."""
 
-__version__ = "0.8.0"  # the same as in config.yaml
+__version__ = "0.9.0"  # the same as in config.yaml

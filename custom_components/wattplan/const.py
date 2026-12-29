@@ -54,4 +54,11 @@ SOURCE_UNITS = {"reserve_percent": "%", "max_charge_w": "W"}
 HOUSE = "house"
 ENTITIES_BEFORE = "car"  # the section that comes after both of them
 
+# If WattPlan plans by itself. Both the section in the form and the key in the entry's options, with
+# the fields of Planning.
+PLANNING = "planning"
+
 STORAGE_VERSION = 1
+
+# Not the app's text: here the traceback is in Home Assistant's own log.
+INTERNAL_ERROR = "Internal error, see the Home Assistant log"

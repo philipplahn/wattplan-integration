@@ -56,13 +56,20 @@ class SensorBoard:
         self._calculated_at: datetime | None = None
         self._failure: str | None = None
         self._sources: dict[str, dict[str, str | None]] = {}
+        self._reason: str | None = None
+        self._waiting_for = ""
 
     def plan_finished(
-        self, result: PlanResult, now: datetime, sources: Mapping[str, dict] | None = None
+        self,
+        result: PlanResult,
+        now: datetime,
+        sources: Mapping[str, dict] | None = None,
+        reason: str | None = None,
     ) -> bool:
         """False if the plan was left out, because its schedule does not cover the time now.
 
-        `sources`: problems with the entities that the request was built from.
+        `sources`: problems with the entities that the request was built from. `reason`: why the
+        plan was made, if WattPlan plans by itself.
         """
         if result.status == "error":
             self._failure = result.message
@@ -74,8 +81,13 @@ class SensorBoard:
             local = now.astimezone(result.schedule[0].start.tzinfo)
             local = local.replace(tzinfo=timezone(local.utcoffset()))
             self._plan, self._calculated_at, self._failure = result, local, None
+            self._reason = reason
         self._sources = dict(sources or {})
         return True
+
+    def wait_for(self, what: str) -> None:
+        """What to say until there is a plan or a failure."""
+        self._waiting_for = what
 
     @property
     def memory(self) -> SensorMemory:
@@ -85,6 +97,7 @@ class SensorBoard:
             calculated_at=self._calculated_at,
             failure=self._failure,
             sources=self._sources,
+            reason=self._reason,
         )
 
     def restore(self, memory: SensorMemory) -> None:
@@ -100,7 +113,7 @@ class SensorBoard:
             if status == "error" or status != plan.status:
                 raise ValueError("the plan does not cover the time it was made")
         self._plan, self._calculated_at, self._failure = plan, calculated_at, memory.failure
-        self._sources = memory.sources
+        self._sources, self._reason = memory.sources, memory.reason
 
     def next_change(self, now: datetime) -> datetime:
         """When `view` may next give something else, if no plan arrives before that."""
@@ -120,7 +133,7 @@ class SensorBoard:
         if self._plan is None:
             if self._failure is not None:
                 return "error", self._failure
-            return "waiting", "No plan since WattPlan started"
+            return "waiting", self._waiting_for or "No plan since WattPlan started"
         reason = ""
         if now - self._calculated_at >= STALE_AFTER:
             reason = f"No new plan for {STALE_AFTER.seconds // 60} minutes"
@@ -182,6 +195,8 @@ class SensorBoard:
             "solve_ms": plan and round(plan.solve_ms),
             "message": message,
         }
+        if self._reason:
+            details["reason"] = self._reason
         if self._sources:
             details["sources"] = self._sources
         found.append(SensorView("status", status, details))

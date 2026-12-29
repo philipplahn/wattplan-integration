@@ -86,6 +86,15 @@ class SensorProblem(BaseModel):
     using_data_from: AwareDatetime | None = None
 
 
+class ReplacedSensor(BaseModel):
+    """It counts as 0 from then on. Only for the diagnostics."""
+
+    source: str
+    entity_id: str
+    replaced_by: str
+    since: AwareDatetime
+
+
 class LoadForecast(BaseModel):
     made_at: AwareDatetime
     start: AwareDatetime
@@ -103,6 +112,7 @@ class LoadMemory(BaseModel):
     forecast: LoadForecast | None = None
     message: str = "The house is still being learned"  # why there is no forecast
     problems: list[SensorProblem] = []
+    replaced: list[ReplacedSensor] = []
     method: Method = "learned"  # to use when there is enough history for it
     weather: dict[int, float] = {}
     weather_at: AwareDatetime | None = None
@@ -125,6 +135,7 @@ def learn(
     """
     sensors, hour = memory.sensors, int(now.timestamp()) // HOUR
     problems = _sensor_problems(sensors, readings, hour, place)
+    memory = memory.model_copy(update={"replaced": _replaced_sensors(sensors, readings, hour)})
     for entity_id in sensors.needed:
         if entity_id not in readings.first_values:
             problem = readings.problems.get(entity_id, NO_STATISTICS)
@@ -252,17 +263,48 @@ def _without_gaps(
 def _replaced_from(entity_id: str, entity_ids: Sequence[str], readings: Readings) -> int | None:
     """The hour when an ended sensor was replaced: the first value of the one that came after it.
 
+    Also gives an hour for a sensor that still works, when another one is new.
+    """
+    after = _came_after(entity_id, entity_ids, readings)
+    if not after:
+        return None
+    return max(readings.first_values[after[0]], readings.last_values[entity_id] + 1)
+
+
+def _came_after(entity_id: str, entity_ids: Sequence[str], readings: Readings) -> list[str]:
+    """The sensors that can have replaced this one, the first of them first.
+
     Two that have worked side by side for longer than a week do not replace each other.
     """
     first, last = readings.first_values, readings.last_values[entity_id]
     after = [
-        first[other]
+        other
         for other in entity_ids
         if other in first
         and first[other] > first[entity_id]
         and first[other] >= last - REPLACED_HOURS
     ]
-    return max(min(after), last + 1) if after else None
+    return sorted(after, key=first.__getitem__)
+
+
+def _replaced_sensors(sensors: HouseSensors, readings: Readings, hour: int) -> list[ReplacedSensor]:
+    """Those that have ended, and count as 0 because another one came after them."""
+    found = []
+    for source, entity_id in sensors.with_statistics:
+        several, last = getattr(sensors, source), readings.last_values.get(entity_id)
+        if not isinstance(several, list) or last is None or last >= hour - SILENT_HOURS:
+            continue
+        if after := _came_after(entity_id, several, readings):
+            since = _replaced_from(entity_id, several, readings)
+            found.append(
+                ReplacedSensor(
+                    source=source,
+                    entity_id=entity_id,
+                    replaced_by=after[0],
+                    since=datetime.fromtimestamp(since * HOUR, UTC),
+                )
+            )
+    return found
 
 
 def sun_is_up(first: int, count: int, place: Place) -> np.ndarray:

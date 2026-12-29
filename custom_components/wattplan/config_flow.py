@@ -14,6 +14,7 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
     NumberSelector,
@@ -32,13 +33,14 @@ from .const import (
     DOMAIN,
     ENTITIES_BEFORE,
     HOUSE,
+    PLANNING,
     SECTIONS,
     SOURCE_DOMAINS,
     SOURCE_UNITS,
     SOURCES,
 )
-from .coordinator import build_house, build_settings, build_sources
-from .core.models import HouseSensors, Settings, Sources
+from .coordinator import build_house, build_planning, build_settings, build_sources
+from .core.models import HouseSensors, Planning, Settings, Sources
 from .load_forecast import async_find_faults
 
 
@@ -128,11 +130,22 @@ def _optional_fields(
     return section(vol.Schema(fields), {"collapsed": False})
 
 
-def _fields(hass: HomeAssistant, values: Mapping[str, Any], problem: Problem | None) -> dict:
+def _planning_fields(values: Any, *, is_new: bool) -> section:
+    """On for a new setup. Without a saved value, as before 0.9.0, it is off."""
+    values = values if isinstance(values, Mapping) else {}
+    by_itself = values.get("by_itself", is_new) is True
+    fields = {vol.Required("by_itself", default=by_itself): BooleanSelector()}
+    return section(vol.Schema(fields), {"collapsed": False})
+
+
+def _fields(
+    hass: HomeAssistant, values: Mapping[str, Any], problem: Problem | None, *, is_new: bool
+) -> dict:
     """The sections, filled in with these values, or else the defaults."""
     fields = {}
     for key, options in SECTIONS.items():
         if key == ENTITIES_BEFORE:
+            fields[vol.Required(PLANNING)] = _planning_fields(values.get(PLANNING), is_new=is_new)
             fields[vol.Optional(SOURCES)] = _optional_fields(
                 Sources, _source_selector, values.get(SOURCES)
             )
@@ -157,23 +170,26 @@ def _options(user_input: Mapping[str, Any]) -> dict[str, Any]:
         fields = user_input.get(key, {}).items()
         if chosen := {name: value for name, value in fields if value not in (None, [])}:
             found[key] = chosen
-    return found
+    return found | {PLANNING: dict(user_input[PLANNING])}
 
 
 async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Problem | None:
     key_of = {name: key for key, options in SECTIONS.items() for name in options}
     key_of |= dict.fromkeys(Sources.model_fields, SOURCES)
     key_of |= dict.fromkeys(HouseSensors.model_fields, HOUSE)
-    first = None
+    key_of |= dict.fromkeys(Planning.model_fields, PLANNING)
+    first, missing, faults = None, None, {}
     try:
         build_settings(hass, options)
-        build_sources(options)
-        house = build_house(options)
+        sources, house = build_sources(options), build_house(options)
+        planning = build_planning(options)
     except ValidationError as err:
         first = err.errors()[0]
     else:
-        faults = await async_find_faults(hass, house) if house.learns else {}
-        if not faults:
+        missing = planning.missing(sources, house)
+        if missing is None and house.learns:
+            faults = await async_find_faults(hass, house)
+        if missing is None and not faults:
             return None
 
     texts = await async_get_translations(hass, hass.config.language, "config", {DOMAIN})
@@ -185,6 +201,12 @@ async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Prob
     def with_unit(value: float) -> str:
         number = int(value) if value == int(value) else value
         return f"{number} {_unit(hass, name)}".strip()
+
+    if missing is not None:
+        kind = "missing_load" if missing == "load" else "missing"
+        return Problem(
+            SOURCES, kind, {"field": display_name(missing), "option": display_name("by_itself")}
+        )
 
     if first is None:
         name, entity_id = next(both for both in house.with_statistics if both[1] in faults)
@@ -255,7 +277,10 @@ class WattPlanConfigFlow(ConfigFlow, domain=DOMAIN):
             problem = await _find_problem(self.hass, values)
             if problem is None:
                 return self.async_create_entry(title=name, data={}, options=values)
-        schema = {vol.Required("name", default=name): str, **_fields(self.hass, values, problem)}
+        schema = {
+            vol.Required("name", default=name): str,
+            **_fields(self.hass, values, problem, is_new=True),
+        }
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema(schema), **_error_arguments(problem)
         )
@@ -273,6 +298,6 @@ class WattPlanOptionsFlow(OptionsFlowWithReload):
                 return self.async_create_entry(data=values)
         return self.async_show_form(
             step_id="init",
-            data_schema=vol.Schema(_fields(self.hass, values, problem)),
+            data_schema=vol.Schema(_fields(self.hass, values, problem, is_new=False)),
             **_error_arguments(problem),
         )

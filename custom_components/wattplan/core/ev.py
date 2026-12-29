@@ -19,6 +19,7 @@ class HouseWithCar(Protocol):
 
     start: datetime
     prediction_horizon: int
+    slot_hours: list[float]
     load_power_forecast: list[float]  # without the car
     pv_power_forecast: list[float]
     load_cost_forecast: list[float]
@@ -123,15 +124,16 @@ def _planned(request: HouseWithCar, ev: EvRequest, settings: Settings) -> EvSche
         return level.price - margin, level.slot, level.up_to_w
 
     ev_w = [0.0] * slots
+    hours = request.slot_hours
 
     def fill(steps: Iterable[tuple[int, float]], energy: float) -> float:
         """Raise each quarter-hour to a power, in this order. Returns what did not fit."""
         for t, up_to_w in steps:
             if energy <= DONE_WH:
                 break
-            power = min(max(up_to_w - ev_w[t], 0), energy / SLOT_HOURS)
+            power = min(max(up_to_w - ev_w[t], 0), energy / hours[t])
             ev_w[t] += power
-            energy -= power * SLOT_HOURS
+            energy -= power * hours[t]
         return energy if energy > DONE_WH else 0.0
 
     levels.sort(key=order)

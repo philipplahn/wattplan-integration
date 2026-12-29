@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.0
+
+- WattPlan can plan by itself: every quarter-hour, and when the prices, the forecasts, the reserve or the battery level change. No automation is then needed to make the plan, only to act on it. WattPlan still controls nothing. Turn on **Plan by itself** under **When to plan** in the options. After an update it is off, and everything works as before.
+- With **Plan by itself** on, `wattplan.plan` can be called with only `ev` or without a request. The car must be sent at least every 15 minutes, and as `ev: null` when it is unplugged. Other fields are refused.
+- `sensor.wattplan_status` has the attribute `reason` with why the plan was made, when WattPlan plans by itself.
+- After a start, WattPlan then waits up to 5 minutes for entities that are not ready.
+- A plan that is made in the middle of a quarter-hour from your entities only counts what is left of it. In a full request, the new field `planned_at` does the same. Without it, the answer is the same as before.
+- The README is shorter, and shows how to get started. All details are in the new `DOCS.md`, with everything about the car, which was only in the app's documents before.
+- The diagnostics have the last 20 plans, and the solar sensors and car chargers that count as replaced.
+- Fixed: if Home Assistant cancelled the setup of WattPlan just when it was finishing, a timer for `sensor.wattplan_load_forecast` could go on until the next restart.
+
 ## 0.8.0
 
 - WattPlan can learn how your house uses electricity from Home Assistant's statistics and the weather forecast, and make its own load forecast. Choose the sensors under **Learn the load** in the options. Everything there is optional. A load forecast in the request or from an entity under **Sources** is always used first.
