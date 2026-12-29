@@ -13,13 +13,28 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
-from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+)
 from homeassistant.helpers.translation import async_get_translations
 from pydantic import ValidationError
 
-from .const import COLLAPSED, DEFAULT_NAME, DOMAIN, SECTIONS
-from .coordinator import build_settings
-from .core.models import Settings
+from .const import (
+    COLLAPSED,
+    DEFAULT_NAME,
+    DOMAIN,
+    SECTIONS,
+    SOURCE_DOMAINS,
+    SOURCE_UNITS,
+    SOURCES,
+    SOURCES_BEFORE,
+)
+from .coordinator import build_settings, build_sources
+from .core.models import Settings, Sources
 
 
 class ShownLimits(NumberSelector):
@@ -32,8 +47,19 @@ class ShownLimits(NumberSelector):
         return vol.Coerce(float)(data)
 
 
+# In a section, Home Assistant sends a field that the user has emptied as empty text.
+class OptionalNumber(ShownLimits):
+    def __call__(self, data: Any) -> float | None:
+        return None if data in ("", None) else super().__call__(data)
+
+
+class OptionalEntity(EntitySelector):
+    def __call__(self, data: Any) -> str | list[str] | None:
+        return None if data in ("", None) else super().__call__(data)
+
+
 class Problem(NamedTuple):
-    """The first option that Settings refused."""
+    """The first option that Settings or Sources refused."""
 
     section: str
     error: str  # a key in the translations
@@ -42,6 +68,7 @@ class Problem(NamedTuple):
 
 def _unit(hass: HomeAssistant, name: str) -> str:
     units = {name: unit for options in SECTIONS.values() for name, unit in options.items()}
+    units |= SOURCE_UNITS
     return (units[name] or "").format(currency=hass.config.currency)
 
 
@@ -56,10 +83,36 @@ def _selector(hass: HomeAssistant, name: str) -> NumberSelector:
     return ShownLimits(config)
 
 
+def _source_selector(name: str) -> EntitySelector | NumberSelector:
+    if name in SOURCE_DOMAINS:
+        return OptionalEntity(
+            EntitySelectorConfig(domain=list(SOURCE_DOMAINS[name]), multiple=name == "solar")
+        )
+    config = NumberSelectorConfig(
+        mode=NumberSelectorMode.BOX, step="any", unit_of_measurement=SOURCE_UNITS[name]
+    )
+    limits = Sources.model_json_schema()["properties"][name]["anyOf"][0]
+    return OptionalNumber(config | {"min": limits["minimum"], "max": limits["maximum"]})
+
+
+def _source_fields(values: Any) -> section:
+    """Suggested values and not defaults, because a default comes back when it is removed."""
+    values = values if isinstance(values, Mapping) else {}
+    fields = {
+        vol.Optional(name, description={"suggested_value": values.get(name)}): _source_selector(
+            name
+        )
+        for name in Sources.model_fields
+    }
+    return section(vol.Schema(fields), {"collapsed": False})
+
+
 def _fields(hass: HomeAssistant, values: Mapping[str, Any], problem: Problem | None) -> dict:
     """The sections, filled in with these values, or else the defaults."""
     fields = {}
     for key, options in SECTIONS.items():
+        if key == SOURCES_BEFORE:
+            fields[vol.Optional(SOURCES)] = _source_fields(values.get(SOURCES))
         numbers = {
             vol.Required(
                 name, default=values.get(name, Settings.model_fields[name].default)
@@ -71,20 +124,27 @@ def _fields(hass: HomeAssistant, values: Mapping[str, Any], problem: Problem | N
     return fields
 
 
-def _options(user_input: Mapping[str, Any]) -> dict[str, float]:
-    return {name: user_input[key][name] for key, options in SECTIONS.items() for name in options}
+def _options(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """As they are saved: the options of Settings, and the sources that are filled in."""
+    found = {name: user_input[key][name] for key, options in SECTIONS.items() for name in options}
+    sources = user_input.get(SOURCES, {}).items()
+    if chosen := {name: value for name, value in sources if value not in (None, [])}:
+        found[SOURCES] = chosen
+    return found
 
 
-async def _find_problem(hass: HomeAssistant, options: Mapping[str, float]) -> Problem | None:
+async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Problem | None:
+    key_of = {name: key for key, options in SECTIONS.items() for name in options}
     try:
         build_settings(hass, options)
+        key_of = dict.fromkeys(Sources.model_fields, SOURCES)
+        build_sources(options)
     except ValidationError as err:
         first = err.errors()[0]
     else:
         return None
 
     texts = await async_get_translations(hass, hass.config.language, "config", {DOMAIN})
-    key_of = {name: key for key, options in SECTIONS.items() for name in options}
 
     def display_name(name: str) -> str:
         key = f"component.{DOMAIN}.config.step.user.sections.{key_of[name]}.data.{name}"
@@ -104,6 +164,11 @@ async def _find_problem(hass: HomeAssistant, options: Mapping[str, float]) -> Pr
         kind = "above_other"
         placeholders["other"] = display_name("ev_max_power_w")
         placeholders["limit"] = with_unit(options["ev_max_power_w"])
+    elif name == "reserve_percent" and kind == "value_error":
+        kind = "one_of_two"
+        placeholders["other"] = display_name("reserve")
+    elif name == "solar" and kind == "value_error":
+        kind = "twice"
     else:
         kind = "invalid"
     return Problem(key_of[name], kind, placeholders)

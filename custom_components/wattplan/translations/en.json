@@ -34,6 +34,32 @@
               "inverter_max_w": "Highest power through the inverter, in both directions."
             }
           },
+          "sources": {
+            "name": "Sources",
+            "description": "Where WattPlan reads what is not in the request. All are optional: leave out what your automation sends itself.",
+            "data": {
+              "buy_price": "Buy price",
+              "sell_price": "Sell price",
+              "load": "Load forecast",
+              "solar": "Solar forecast",
+              "solar_correction": "Solar correction",
+              "battery_level": "Battery level",
+              "reserve": "Reserve",
+              "reserve_percent": "Fixed reserve",
+              "max_charge_w": "Highest charge power"
+            },
+            "data_description": {
+              "buy_price": "What you pay with everything included. The unit must be your currency per kWh or MWh, such as SEK/kWh.",
+              "sell_price": "What you get for what you sell. The same units as for the buy price.",
+              "load": "How much electricity the house will use, without the car. In W or kW.",
+              "solar": "Leave this empty if you have no solar panels. Several forecasts are added together, such as two roofs, or today and tomorrow.",
+              "solar_correction": "A number that the solar forecast is multiplied by, from 0 to 10. Without it, the forecast is used as it is.",
+              "battery_level": "How full the battery is now, in %.",
+              "reserve": "The lowest battery level, in %, both during the plan and at the end of it.",
+              "reserve_percent": "Instead of an entity for the reserve. Fill in only one of them.",
+              "max_charge_w": "The most the battery can charge with. A fixed number, because the power that an inverter reports as available says nothing about later."
+            }
+          },
           "car": {
             "name": "Car",
             "data": {
@@ -78,7 +104,9 @@
       "less_than": "{field} must be below {limit}.",
       "less_than_equal": "{field} must be at most {limit}.",
       "above_other": "{field} must not be above {other}, which is {limit}.",
-      "invalid": "{field} must be a number."
+      "invalid": "{field} must be a number.",
+      "one_of_two": "Fill in either {field} or {other}, not both.",
+      "twice": "{field} has the same entity twice."
     }
   },
   "options": {
@@ -110,6 +138,32 @@
               "inverter_max_w": "Highest power through the inverter, in both directions."
             }
           },
+          "sources": {
+            "name": "Sources",
+            "description": "Where WattPlan reads what is not in the request. All are optional: leave out what your automation sends itself.",
+            "data": {
+              "buy_price": "Buy price",
+              "sell_price": "Sell price",
+              "load": "Load forecast",
+              "solar": "Solar forecast",
+              "solar_correction": "Solar correction",
+              "battery_level": "Battery level",
+              "reserve": "Reserve",
+              "reserve_percent": "Fixed reserve",
+              "max_charge_w": "Highest charge power"
+            },
+            "data_description": {
+              "buy_price": "What you pay with everything included. The unit must be your currency per kWh or MWh, such as SEK/kWh.",
+              "sell_price": "What you get for what you sell. The same units as for the buy price.",
+              "load": "How much electricity the house will use, without the car. In W or kW.",
+              "solar": "Leave this empty if you have no solar panels. Several forecasts are added together, such as two roofs, or today and tomorrow.",
+              "solar_correction": "A number that the solar forecast is multiplied by, from 0 to 10. Without it, the forecast is used as it is.",
+              "battery_level": "How full the battery is now, in %.",
+              "reserve": "The lowest battery level, in %, both during the plan and at the end of it.",
+              "reserve_percent": "Instead of an entity for the reserve. Fill in only one of them.",
+              "max_charge_w": "The most the battery can charge with. A fixed number, because the power that an inverter reports as available says nothing about later."
+            }
+          },
           "car": {
             "name": "Car",
             "data": {
@@ -154,7 +208,9 @@
       "less_than": "{field} must be below {limit}.",
       "less_than_equal": "{field} must be at most {limit}.",
       "above_other": "{field} must not be above {other}, which is {limit}.",
-      "invalid": "{field} must be a number."
+      "invalid": "{field} must be a number.",
+      "one_of_two": "Fill in either {field} or {other}, not both.",
+      "twice": "{field} has the same entity twice."
     }
   },
   "exceptions": {
@@ -172,7 +228,7 @@
       "fields": {
         "request": {
           "name": "Request",
-          "description": "Prices, forecasts and the state of the battery: the same fields as in the WattPlan app."
+          "description": "Optional. What you leave out is read from the entities under Sources in the options. The fields are the same as in the WattPlan app: prices, forecasts, the state of the battery and the car."
         }
       }
     },

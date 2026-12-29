@@ -1,5 +1,6 @@
 """What the sensors say at a given time. Pure logic: no clock and no MQTT in here."""
 
+from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
@@ -25,9 +26,15 @@ class SensorBoard:
         self._plan: PlanResult | None = None
         self._calculated_at: datetime | None = None
         self._failure: str | None = None
+        self._sources: dict[str, dict[str, str | None]] = {}
 
-    def plan_finished(self, result: PlanResult, now: datetime) -> bool:
-        """False if the plan was left out, because its schedule does not cover the time now."""
+    def plan_finished(
+        self, result: PlanResult, now: datetime, sources: Mapping[str, dict] | None = None
+    ) -> bool:
+        """False if the plan was left out, because its schedule does not cover the time now.
+
+        `sources`: problems with the entities that the request was built from.
+        """
         if result.status == "error":
             self._failure = result.message
         elif self._slot_index(result, now) is None:
@@ -38,13 +45,17 @@ class SensorBoard:
             local = now.astimezone(result.schedule[0].start.tzinfo)
             local = local.replace(tzinfo=timezone(local.utcoffset()))
             self._plan, self._calculated_at, self._failure = result, local, None
+        self._sources = dict(sources or {})
         return True
 
     @property
     def memory(self) -> SensorMemory:
         """Everything that `restore` needs."""
         return SensorMemory(
-            plan=self._plan, calculated_at=self._calculated_at, failure=self._failure
+            plan=self._plan,
+            calculated_at=self._calculated_at,
+            failure=self._failure,
+            sources=self._sources,
         )
 
     def restore(self, memory: SensorMemory) -> None:
@@ -60,6 +71,7 @@ class SensorBoard:
             if status == "error" or status != plan.status:
                 raise ValueError("the plan does not cover the time it was made")
         self._plan, self._calculated_at, self._failure = plan, calculated_at, memory.failure
+        self._sources = memory.sources
 
     def next_change(self, now: datetime) -> datetime:
         """When `view` may next give something else, if no plan arrives before that."""
@@ -141,5 +153,7 @@ class SensorBoard:
             "solve_ms": plan and round(plan.solve_ms),
             "message": message,
         }
+        if self._sources:
+            details["sources"] = self._sources
         found.append(SensorView("status", status, details))
         return found

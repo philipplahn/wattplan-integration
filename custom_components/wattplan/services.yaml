@@ -1,13 +1,13 @@
 plan:
   fields:
     request:
-      required: true
+      required: false
       selector:
         object:
 evaluate:
   fields:
     request:
-      required: true
+      required: false
       selector:
         object:
     battery_w:

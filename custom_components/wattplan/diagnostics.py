@@ -27,6 +27,9 @@ async def async_get_config_entry_diagnostics(
     if coordinator := getattr(entry, "runtime_data", None):
         if coordinator.last_request is not None:
             found["last_request"] = coordinator.last_request.model_dump(mode="json")
+        if coordinator.last_answer is not None:
             found["last_answer"] = coordinator.last_answer.model_dump(mode="json")
         found["last_error"] = coordinator.last_error
+        if coordinator.last_problems:
+            found["last_problems_with_entities"] = coordinator.last_problems
     return found

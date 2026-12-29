@@ -33,4 +33,21 @@ SECTIONS: dict[str, dict[str, str | None]] = {
 }
 COLLAPSED = "advanced"
 
+# Where to read what is not in a request. Both the section in the form and the key in the entry's
+# options. The fields are those of the model Sources, and each is an entity or a number.
+SOURCES = "sources"
+SOURCES_BEFORE = "car"  # the section that comes after it
+_SERIES = ("sensor",)
+_NUMBER = ("sensor", "input_number", "number")
+SOURCE_DOMAINS = {
+    "buy_price": _SERIES,
+    "sell_price": _SERIES,
+    "load": _SERIES,
+    "solar": _SERIES,
+    "solar_correction": _NUMBER,
+    "battery_level": _NUMBER,
+    "reserve": _NUMBER,
+}
+SOURCE_UNITS = {"reserve_percent": "%", "max_charge_w": "W"}
+
 STORAGE_VERSION = 1

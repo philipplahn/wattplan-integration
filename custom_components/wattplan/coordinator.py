@@ -7,16 +7,35 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.helpers.event import (
+    async_track_point_in_utc_time,
+    async_track_state_change_event,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, STORAGE_VERSION
+from .const import DOMAIN, SOURCES, STORAGE_VERSION
 from .core.evaluate import evaluate
-from .core.models import EvaluateBody, Evaluation, PlanBody, PlanResult, SensorMemory, Settings
+from .core.models import (
+    EvaluateBody,
+    Evaluation,
+    PlanBody,
+    PlanResult,
+    SensorMemory,
+    Settings,
+    Sources,
+)
 from .core.sensors import SensorBoard, SensorView
 from .core.solver import plan
+from .core.sources import Built, EntityState, Problems, SourceReader
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,7 +48,17 @@ type Show = Callable[[SensorView, bool], None]
 
 def build_settings(hass: HomeAssistant, options: Mapping[str, Any]) -> Settings:
     """Raises ValidationError if an option is wrong. The time zone is always Home Assistant's."""
-    return Settings.model_validate({**options, "timezone": hass.config.time_zone})
+    values = {name: value for name, value in options.items() if name != SOURCES}
+    return Settings.model_validate({**values, "timezone": hass.config.time_zone})
+
+
+def build_sources(options: Mapping[str, Any]) -> Sources:
+    """Raises ValidationError if a source is wrong."""
+    return Sources.model_validate(options.get(SOURCES, {}))
+
+
+def _entity_state(state: State | None) -> EntityState | None:
+    return state and EntityState(state.state, state.attributes)
 
 
 def plan_store(hass: HomeAssistant, entry: ConfigEntry) -> Store[dict[str, Any]]:
@@ -50,7 +79,9 @@ class Coordinator:
         self.last_request: PlanBody | None = None
         self.last_answer: PlanResult | None = None
         self.last_error: str | None = None
+        self.last_problems: Problems = {}
         self.settings  # noqa: B018  so that wrong options stop the setup
+        self._reader = SourceReader(build_sources(entry.options), hass.config.currency)
 
     @property
     def settings(self) -> Settings:
@@ -68,6 +99,10 @@ class Coordinator:
             _LOGGER.warning("The saved plan is not used, so WattPlan waits for a new one: %s", err)
         self._set_timer()
         self._entry.async_on_unload(self._stop_timer)
+        if entity_ids := self._reader.entity_ids:
+            self._entry.async_on_unload(
+                async_track_state_change_event(self._hass, entity_ids, self._source_changed)
+            )
 
     async def async_stop(self) -> None:
         """Waits for the plan that is being made. Calls that wait in line get None at once."""
@@ -75,28 +110,49 @@ class Coordinator:
         async with self._solving:
             pass
 
-    async def async_plan(self, body: PlanBody) -> PlanResult | None:
+    @callback
+    def build_request[Body: PlanBody](
+        self, model: type[Body], request: Mapping[str, Any]
+    ) -> Built[Body]:
+        """What is not in the request comes from the entities, as they are now."""
+        return self._reader.build(
+            model, request, lambda id_: _entity_state(self._hass.states.get(id_)), dt_util.now()
+        )
+
+    @callback
+    def _source_changed(self, event: Event[EventStateChangedData]) -> None:
+        data = event.data
+        old, new = _entity_state(data["old_state"]), _entity_state(data["new_state"])
+        self._reader.state_changed(data["entity_id"], old, new, event.time_fired)
+
+    async def async_plan(self, built: Built[PlanBody]) -> PlanResult | None:
         """None if WattPlan was unloaded before it was this call's turn."""
         # In a task of its own: a thread cannot be stopped. If the call is cancelled, the next one
         # must still wait for the solver, and the finished plan still counts.
-        task = self._hass.async_create_task(self._async_solve(body), "WattPlan plan")
+        task = self._hass.async_create_task(self._async_solve(built), "WattPlan plan")
         return await asyncio.shield(task)
 
-    async def _async_solve(self, body: PlanBody) -> PlanResult | None:
+    async def _async_solve(self, built: Built[PlanBody]) -> PlanResult | None:
         async with self._solving:
             if self._stopped:
                 return None
-            try:
-                result = await self._hass.async_add_executor_job(plan, body, self.settings)
-            except Exception:
-                _LOGGER.exception("The solver crashed")
-                result = PlanResult(status="error", message=INTERNAL_ERROR)
-            self.last_request, self.last_answer = body, result
+            if built.body is None:
+                result = PlanResult(status="error", message=built.message)
+            else:
+                try:
+                    result = await self._hass.async_add_executor_job(
+                        plan, built.body, self.settings
+                    )
+                except Exception:
+                    _LOGGER.exception("The solver crashed")
+                    result = PlanResult(status="error", message=INTERNAL_ERROR)
+            self.last_request, self.last_answer = built.body, result
+            self.last_problems = built.problems
             if result.status == "error":
                 self.last_error = result.message
             # A problem with the sensors or the file must not cost the caller the plan.
             try:
-                self._plan_finished(result)
+                self._plan_finished(result, built.problems)
             except Exception:
                 _LOGGER.exception("Could not update the sensors")
             try:
@@ -118,9 +174,9 @@ class Coordinator:
         show(next(view for view in self._board.view(dt_util.utcnow()) if view.key == key), False)
         return lambda: self._shows.pop(key)
 
-    def _plan_finished(self, result: PlanResult) -> None:
+    def _plan_finished(self, result: PlanResult, problems: Problems) -> None:
         now = dt_util.utcnow()
-        shown = self._board.plan_finished(result, now)
+        shown = self._board.plan_finished(result, now, problems)
         if not shown:
             _LOGGER.warning(
                 "The sensors keep the previous plan: this one starts %s and has %d quarter-hours, "

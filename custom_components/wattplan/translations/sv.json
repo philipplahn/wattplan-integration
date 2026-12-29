@@ -34,6 +34,32 @@
               "inverter_max_w": "Högsta effekt genom växelriktaren, åt båda hållen."
             }
           },
+          "sources": {
+            "name": "Källor",
+            "description": "Här läser WattPlan det som inte finns i förfrågan. Allt är valfritt: utelämna det som din automation skickar själv.",
+            "data": {
+              "buy_price": "Köppris",
+              "sell_price": "Säljpris",
+              "load": "Förbrukningsprognos",
+              "solar": "Solprognos",
+              "solar_correction": "Korrigering av solprognosen",
+              "battery_level": "Batterinivå",
+              "reserve": "Reserv",
+              "reserve_percent": "Fast reserv",
+              "max_charge_w": "Högsta laddeffekt"
+            },
+            "data_description": {
+              "buy_price": "Det du betalar med allt inräknat. Enheten måste vara din valuta per kWh eller MWh, till exempel SEK/kWh.",
+              "sell_price": "Det du får för el du säljer. Samma enheter som för köppriset.",
+              "load": "Hur mycket el huset kommer att använda, utan bilen. I W eller kW.",
+              "solar": "Lämna tomt om du inte har solpaneler. Flera prognoser läggs ihop, till exempel två tak, eller i dag och i morgon.",
+              "solar_correction": "Ett tal som solprognosen multipliceras med, från 0 till 10. Utan det används prognosen som den är.",
+              "battery_level": "Hur fullt batteriet är nu, i %.",
+              "reserve": "Den lägsta batterinivån, i %, både under planen och i slutet av den.",
+              "reserve_percent": "I stället för en entitet för reserven. Fyll bara i en av dem.",
+              "max_charge_w": "Det mesta batteriet kan laddas med. Ett fast tal, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare."
+            }
+          },
           "car": {
             "name": "Bil",
             "data": {
@@ -78,7 +104,9 @@
       "less_than": "{field} måste vara under {limit}.",
       "less_than_equal": "{field} får vara högst {limit}.",
       "above_other": "{field} får inte vara högre än {other}, som är {limit}.",
-      "invalid": "{field} måste vara ett tal."
+      "invalid": "{field} måste vara ett tal.",
+      "one_of_two": "Fyll i antingen {field} eller {other}, inte båda.",
+      "twice": "{field} har samma entitet två gånger."
     }
   },
   "options": {
@@ -110,6 +138,32 @@
               "inverter_max_w": "Högsta effekt genom växelriktaren, åt båda hållen."
             }
           },
+          "sources": {
+            "name": "Källor",
+            "description": "Här läser WattPlan det som inte finns i förfrågan. Allt är valfritt: utelämna det som din automation skickar själv.",
+            "data": {
+              "buy_price": "Köppris",
+              "sell_price": "Säljpris",
+              "load": "Förbrukningsprognos",
+              "solar": "Solprognos",
+              "solar_correction": "Korrigering av solprognosen",
+              "battery_level": "Batterinivå",
+              "reserve": "Reserv",
+              "reserve_percent": "Fast reserv",
+              "max_charge_w": "Högsta laddeffekt"
+            },
+            "data_description": {
+              "buy_price": "Det du betalar med allt inräknat. Enheten måste vara din valuta per kWh eller MWh, till exempel SEK/kWh.",
+              "sell_price": "Det du får för el du säljer. Samma enheter som för köppriset.",
+              "load": "Hur mycket el huset kommer att använda, utan bilen. I W eller kW.",
+              "solar": "Lämna tomt om du inte har solpaneler. Flera prognoser läggs ihop, till exempel två tak, eller i dag och i morgon.",
+              "solar_correction": "Ett tal som solprognosen multipliceras med, från 0 till 10. Utan det används prognosen som den är.",
+              "battery_level": "Hur fullt batteriet är nu, i %.",
+              "reserve": "Den lägsta batterinivån, i %, både under planen och i slutet av den.",
+              "reserve_percent": "I stället för en entitet för reserven. Fyll bara i en av dem.",
+              "max_charge_w": "Det mesta batteriet kan laddas med. Ett fast tal, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare."
+            }
+          },
           "car": {
             "name": "Bil",
             "data": {
@@ -154,7 +208,9 @@
       "less_than": "{field} måste vara under {limit}.",
       "less_than_equal": "{field} får vara högst {limit}.",
       "above_other": "{field} får inte vara högre än {other}, som är {limit}.",
-      "invalid": "{field} måste vara ett tal."
+      "invalid": "{field} måste vara ett tal.",
+      "one_of_two": "Fyll i antingen {field} eller {other}, inte båda.",
+      "twice": "{field} har samma entitet två gånger."
     }
   },
   "exceptions": {
@@ -172,7 +228,7 @@
       "fields": {
         "request": {
           "name": "Förfrågan",
-          "description": "Priser, prognoser och batteriets läge: samma fält som i WattPlan-appen."
+          "description": "Valfritt. Det du utelämnar läses från entiteterna under Källor i alternativen. Fälten är desamma som i WattPlan-appen: priser, prognoser, batteriets läge och bilen."
         }
       }
     },

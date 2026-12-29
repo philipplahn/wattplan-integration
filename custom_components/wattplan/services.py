@@ -11,13 +11,13 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import ServiceValidationError
-from pydantic import BaseModel, ValidationError
 
 from .const import DOMAIN
 from .coordinator import Coordinator
-from .core.models import EvaluateBody, PlanBody, explain_errors
+from .core.models import EvaluateBody, PlanBody
+from .core.sources import Built, Problems, RequestError
 
-PLAN_SCHEMA = vol.Schema({vol.Required("request"): dict})
+PLAN_SCHEMA = vol.Schema({vol.Optional("request", default=dict): dict})
 # The list is checked together with the request, so that the error is the same as in the app.
 EVALUATE_SCHEMA = PLAN_SCHEMA.extend({vol.Required("battery_w"): object})
 
@@ -33,27 +33,37 @@ def _coordinator(hass: HomeAssistant) -> Coordinator:
     return entries[0].runtime_data
 
 
-def _validate[Body: BaseModel](model: type[Body], data: dict[str, Any]) -> Body:
+def _build[Body: PlanBody](
+    coordinator: Coordinator, model: type[Body], data: dict[str, Any]
+) -> Built[Body]:
     try:
-        return model.model_validate(data)
-    except ValidationError as err:
-        message, _ = explain_errors((item["loc"], item["msg"]) for item in err.errors())
-        raise ServiceValidationError(message) from None
+        return coordinator.build_request(model, data)
+    except RequestError as err:
+        raise ServiceValidationError(str(err)) from None
+
+
+def _answer(data: dict[str, Any], problems: Problems) -> dict[str, Any]:
+    """As in the app, plus the problems with the entities, if there are any."""
+    return data | {"sources": problems} if problems else data
 
 
 async def _async_plan(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call.hass)
-    result = await coordinator.async_plan(_validate(PlanBody, call.data["request"]))
+    built = _build(coordinator, PlanBody, call.data["request"])
+    result = await coordinator.async_plan(built)
     if result is None:
         raise _not_loaded()
-    return result.model_dump(mode="json")
+    return _answer(result.model_dump(mode="json"), built.problems)
 
 
 async def _async_evaluate(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call.hass)
     data = {**call.data["request"], "battery_w": call.data["battery_w"]}
-    result = await coordinator.async_evaluate(_validate(EvaluateBody, data))
-    return result.model_dump(mode="json")
+    built = _build(coordinator, EvaluateBody, data)
+    if built.body is None:
+        return _answer({"status": "error", "message": built.message}, built.problems)
+    result = await coordinator.async_evaluate(built.body)
+    return _answer(result.model_dump(mode="json"), built.problems)
 
 
 @callback

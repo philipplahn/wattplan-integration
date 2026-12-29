@@ -1,0 +1,384 @@
+"""Builds a request from the user's entities, and remembers what they last said.
+
+No clock and no Home Assistant: the integration passes on states and the time. Only the
+integration uses this.
+"""
+
+import math
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
+from typing import Any, NamedTuple
+
+from pydantic import TypeAdapter, ValidationError
+
+from .models import (
+    MAX_HORIZON,
+    MIN_HORIZON,
+    Percent,
+    PlanBody,
+    Price,
+    Sources,
+    Watts,
+    explain_errors,
+    quarter_hour,
+)
+from .series import (
+    Quarters,
+    SeriesError,
+    Step,
+    add_up,
+    plan_length,
+    quarter_hours,
+    read_series,
+)
+
+# How long to go on with the last value, from the last time that the entity could be read. How long
+# it has said the same does not matter. A price has no limit: its own times say how far it reaches.
+LONGEST_USE = {
+    "load": timedelta(hours=6),
+    "solar": timedelta(hours=6),
+    "battery_level": timedelta(minutes=10),
+    "reserve": timedelta(minutes=10),
+}
+# The highest correction only catches nonsense, such as a value in per cent.
+LARGEST_CORRECTION = 10
+
+FROM_SOURCE = {
+    "load_cost_forecast": "buy_price",
+    "prod_price_forecast": "sell_price",
+    "load_power_forecast": "load",
+    "pv_power_forecast": "solar",
+    "soc_init": "battery_level",
+    "soc_final": "reserve",
+    "battery_minimum_state_of_charge": "reserve",
+    "battery_charge_power_max": "max_charge_w",
+}
+SETS_THE_LENGTH = ("load_cost_forecast", "prod_price_forecast", "load_power_forecast")
+LISTS = (
+    *("load_cost_forecast", "prod_price_forecast", "load_power_forecast", "pv_power_forecast"),
+    *("battery_discharge_availability", "soc_min_forecast"),
+)
+
+type Problems = dict[str, dict[str, str | None]]
+
+
+class RequestError(ValueError):
+    """Something is wrong with the request itself, not with an entity."""
+
+
+class EntityState(NamedTuple):
+    state: str
+    attributes: Mapping[str, Any]
+
+
+class Built[Body: PlanBody](NamedTuple):
+    """The request, or why there is none. `problems` is what to say in `sources`."""
+
+    body: Body | None
+    message: str
+    problems: Problems
+
+
+class _Seen(NamedTuple):
+    value: Any
+    at: datetime  # the last time that the entity is known to have said this
+
+
+class _Reading(NamedTuple):
+    entity_id: str
+    value: Any  # None: nothing to use
+    problem: str | None = None
+    used_from: datetime | None = None  # when an old value is used
+    expired: datetime | None = None  # when the old value was too old
+
+    @property
+    def label(self) -> str:
+        return f"{self.entity_id} ({self.problem})" if self.problem else self.entity_id
+
+    @property
+    def explanation(self) -> str:
+        if self.problem == "missing":
+            text = f"{self.entity_id} does not exist"
+        elif self.problem in ("unavailable", "unknown"):
+            text = f"{self.entity_id} is {self.problem}"
+        else:
+            text = f"{self.entity_id} cannot be used: {self.problem}"
+        if self.expired:
+            text += f", and its last value from {self.expired:%Y-%m-%d %H:%M} is too old"
+        return text
+
+
+def validate[Body: PlanBody](
+    model: type[Body], data: Mapping[str, Any], may_miss: frozenset[str] = frozenset()
+) -> Body | None:
+    """Raises RequestError. None if only fields in `may_miss` are missing."""
+    try:
+        return model.model_validate(data)
+    except ValidationError as err:
+        found = [
+            (item["loc"], item["msg"])
+            for item in err.errors()
+            if not (item["type"] == "missing" and item["loc"][0] in may_miss)
+        ]
+    if found:
+        raise RequestError(explain_errors(found)[0])
+    return None
+
+
+class SourceReader:
+    """Reads the entities in `sources`. Prices must be in `currency`."""
+
+    def __init__(self, sources: Sources, currency: str) -> None:
+        self._sources = sources
+        self._seen: dict[tuple[str, str], _Seen] = {}  # by source and entity ID
+        self._parsers: dict[str, Callable[[EntityState], Any]] = {
+            "buy_price": lambda entity: _price(entity, currency),
+            "sell_price": lambda entity: _price(entity, currency),
+            "load": _power,
+            "solar": _power,
+            "solar_correction": _correction,
+            "battery_level": _level,
+            "reserve": _level,
+        }
+        self._entities: dict[str, list[str]] = {
+            "buy_price": [sources.buy_price] if sources.buy_price else [],
+            "sell_price": [sources.sell_price] if sources.sell_price else [],
+            "load": [sources.load] if sources.load else [],
+            "solar": sources.solar,
+            "solar_correction": [sources.solar_correction] if sources.solar_correction else [],
+            "battery_level": [sources.battery_level] if sources.battery_level else [],
+            "reserve": [sources.reserve] if sources.reserve else [],
+        }
+
+    @property
+    def entity_ids(self) -> set[str]:
+        return {entity_id for several in self._entities.values() for entity_id in several}
+
+    def state_changed(
+        self, entity_id: str, old: EntityState | None, new: EntityState | None, now: datetime
+    ) -> None:
+        """Remembers the last good value when an entity stops being readable.
+
+        It was still true until now, however long the entity had said the same.
+        """
+        for source, entity_ids in self._entities.items():
+            if entity_id not in entity_ids or self._parse(source, new)[1] is None:
+                continue
+            value, problem = self._parse(source, old)
+            if problem is None:
+                self._seen[source, entity_id] = _Seen(value, now)
+
+    def build[Body: PlanBody](
+        self,
+        model: type[Body],
+        request: Mapping[str, Any],
+        get_state: Callable[[str], EntityState | None],
+        now: datetime,
+    ) -> Built[Body]:
+        """What is in `request` always wins. Raises RequestError if it is wrong or not enough."""
+        required = {name for name, info in model.model_fields.items() if info.is_required()}
+        if required <= request.keys():
+            return Built(validate(model, request), "", {})
+
+        data, exact = self._checked(model, request, now)
+        start = data["start"]
+        limit = data.get("prediction_horizon", MAX_HORIZON)
+        problems: Problems = {}
+        errors: list[str] = []
+
+        def read(source: str) -> list[_Reading]:
+            found = [self._read(source, id_, get_state(id_), now) for id_ in self._entities[source]]
+            for reading in found:
+                _add_problem(problems, source, reading)
+            return found
+
+        def read_needed(source: str) -> _Reading:
+            (reading,) = read(source)
+            if reading.value is None:
+                errors.append(reading.explanation)
+            return reading
+
+        needed: dict[str, Quarters] = {}  # by what to call the entity in the message
+        for name in SETS_THE_LENGTH:
+            if name not in data:
+                reading = read_needed(FROM_SOURCE[name])
+                if reading.value is not None:
+                    data[name] = needed[reading.label] = quarter_hours(reading.value, start, limit)
+        if "soc_init" not in data:
+            data["soc_init"] = read_needed("battery_level").value
+        if not {"soc_final", "battery_minimum_state_of_charge"} <= data.keys():
+            level = self._sources.reserve_percent
+            level = read_needed("reserve").value if level is None else _share(level)
+            if "battery_minimum_state_of_charge" not in data:
+                data["battery_minimum_state_of_charge"] = level
+                # Not with a lowest level from the request: the list goes before it.
+                data.setdefault("soc_min_forecast", [level] * limit)
+            data.setdefault("soc_final", level)
+        data.setdefault("battery_charge_power_max", self._sources.max_charge_w)
+
+        length = limit
+        if needed and not errors:
+            try:
+                length = plan_length(start, needed, limit if exact else MIN_HORIZON)
+            except SeriesError as err:
+                errors.append(str(err))
+        if "pv_power_forecast" not in data:
+            readings = read("solar")
+            # An entity that was never read may just not be ready yet. If its last value is too
+            # old, the plan goes on without it, and says so.
+            errors += [r.explanation for r in readings if r.value is None and r.expired is None]
+            roofs = [quarter_hours(r.value, start, length) for r in readings if r.value is not None]
+            total = add_up([[None] * length, *roofs])
+            if roofs and "solar" not in problems and all(value is None for value in total):
+                empty = _Reading(readings[0].entity_id, None, "no values for the time of the plan")
+                _add_problem(problems, "solar", empty)
+            correction = read("solar_correction") if readings else []  # nothing to correct
+            factor = next((r.value for r in correction if r.value is not None), 1)
+            data["pv_power_forecast"] = [(value or 0) * factor for value in total]
+        if errors:
+            return Built(None, ". ".join(errors), problems)
+
+        data.setdefault("battery_discharge_availability", [1] * length)
+        data["prediction_horizon"] = length
+        for name in LISTS:
+            if data.get(name) is not None:
+                data[name] = data[name][:length]
+        return Built(validate(model, data), "", problems)
+
+    def _checked(
+        self, model: type[PlanBody], request: Mapping[str, Any], now: datetime
+    ) -> tuple[dict[str, Any], bool]:
+        """The request with its start, and with its length if that is known.
+
+        Raises RequestError for all that is wrong with it, whatever the entities say. True if the
+        plan must have exactly that length.
+        """
+        data = {"start": quarter_hour(now), **request}
+        powers = data.get("battery_w")  # a schedule to price cannot be made shorter
+        exact = "prediction_horizon" in data or isinstance(powers, list)
+        lists = [powers, *(data.get(name) for name in LISTS)]
+        lengths = [len(values) for values in lists if isinstance(values, list)]
+        if lengths:
+            data.setdefault("prediction_horizon", lengths[0])
+
+        may_miss = {name for name, source in FROM_SOURCE.items() if self._has(source)}
+        if may_miss.intersection(SETS_THE_LENGTH):
+            may_miss.add("prediction_horizon")
+        # Without solar panels, no entity is chosen for them, and the forecast is 0.
+        may_miss |= {"battery_discharge_availability", "pv_power_forecast"}
+        validate(model, data, frozenset(may_miss))
+        # Now they are known to be fine. They may be text from a template.
+        data["start"] = TypeAdapter(datetime).validate_python(data["start"])
+        if "prediction_horizon" in data:
+            data["prediction_horizon"] = int(data["prediction_horizon"])
+        return data, exact
+
+    def _has(self, source: str) -> bool:
+        if source == "max_charge_w":
+            return self._sources.max_charge_w is not None
+        if source == "reserve" and self._sources.reserve_percent is not None:
+            return True
+        return bool(self._entities[source])
+
+    def _parse(self, source: str, entity: EntityState | None) -> tuple[Any, str | None]:
+        """The value, or the problem."""
+        if entity is None:
+            return None, "missing"
+        if entity.state in ("unavailable", "unknown"):
+            return None, entity.state
+        try:
+            return self._parsers[source](entity), None
+        except SeriesError as err:
+            return None, str(err)
+
+    def _read(
+        self, source: str, entity_id: str, entity: EntityState | None, now: datetime
+    ) -> _Reading:
+        value, problem = self._parse(source, entity)
+        if problem is None:
+            self._seen[source, entity_id] = _Seen(value, now)
+            return _Reading(entity_id, value)
+        seen = self._seen.get((source, entity_id))
+        if seen is None:
+            return _Reading(entity_id, None, problem)
+        at = seen.at.astimezone(now.tzinfo)
+        if source in LONGEST_USE and now - at > LONGEST_USE[source]:
+            return _Reading(entity_id, None, problem, expired=at)
+        return _Reading(entity_id, seen.value, problem, used_from=at)
+
+
+def _add_problem(problems: Problems, source: str, reading: _Reading) -> None:
+    """If there is one. The second one of the same source gets the key `solar_2`, and so on."""
+    if reading.problem is None:
+        return
+    key, number = source, 1
+    while key in problems:
+        number += 1
+        key = f"{source}_{number}"
+    used_from = reading.used_from
+    problems[key] = {
+        "entity_id": reading.entity_id,
+        "problem": reading.problem,
+        "using_data_from": used_from and used_from.isoformat(timespec="seconds"),
+    }
+
+
+def _unit(entity: EntityState) -> str | None:
+    return entity.attributes.get("unit_of_measurement")
+
+
+def _series(entity: EntityState, factors: Mapping[str, float], allowed: Any) -> list[Step]:
+    """In the unit that has the factor 1."""
+    steps, unit = read_series(entity.attributes)
+    unit = unit or _unit(entity)
+    if unit not in factors:
+        raise SeriesError(f"its unit is {unit}, not {' or '.join(factors)}")
+    steps = [step._replace(value=step.value * factors[unit]) for step in steps]
+    _check([step.value for step in steps], allowed)
+    return steps
+
+
+def _power(entity: EntityState) -> list[Step]:
+    return _series(entity, {"W": 1, "kW": 1000}, Watts)
+
+
+def _price(entity: EntityState, currency: str) -> list[Step]:
+    return _series(entity, {f"{currency}/kWh": 1, f"{currency}/MWh": 0.001}, Price)
+
+
+def _number(entity: EntityState) -> float:
+    try:
+        number = float(entity.state)
+    except ValueError:
+        number = math.nan
+    if not math.isfinite(number):
+        raise SeriesError(f"its state is {entity.state!r}, which is not a number")
+    return number
+
+
+def _share(percent: float) -> float:
+    """10.1 becomes 0.101 and not 0.10099999999999999."""
+    return round(percent / 100, 12)
+
+
+def _level(entity: EntityState) -> float:
+    """From per cent to 0-1."""
+    if (unit := _unit(entity)) != "%":
+        raise SeriesError(f"its unit is {unit}, not %")
+    number = _number(entity)
+    _check([number], Percent)
+    return _share(number)
+
+
+def _correction(entity: EntityState) -> float:
+    if (number := _number(entity)) < 0 or number > LARGEST_CORRECTION:
+        raise SeriesError(f"its state is {number:g}, not a factor from 0 to {LARGEST_CORRECTION}")
+    return number
+
+
+def _check(values: list[float], allowed: Any) -> None:
+    try:
+        TypeAdapter(list[allowed]).validate_python(values)
+    except ValidationError as err:
+        first = err.errors()[0]
+        raise SeriesError(f"it has the value {first['input']:g}: {first['msg']}") from None

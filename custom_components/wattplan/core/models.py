@@ -17,10 +17,12 @@ from pydantic import (
 
 SLOT_MINUTES = 15
 SLOT_HOURS = SLOT_MINUTES / 60
+MIN_HORIZON, MAX_HORIZON = 8, 144  # quarter-hours in a plan
 
 Fraction = Annotated[float, Field(ge=0, le=1)]
 # The upper bounds only catch nonsense, such as a value in the wrong unit.
 Watts = Annotated[float, Field(ge=0, le=1_000_000)]
+Percent = Annotated[float, Field(ge=0, le=100)]
 Price = Annotated[float, Field(ge=-1000, le=1000)]
 Efficiency = Annotated[float, Field(gt=0, le=1)]
 
@@ -93,7 +95,7 @@ class PlanRequest(BaseModel):
     model_config = ConfigDict(extra="ignore", allow_inf_nan=False, frozen=True)
 
     # Declared first: the list validators below need it.
-    prediction_horizon: Annotated[int, Field(ge=8, le=144)]
+    prediction_horizon: Annotated[int, Field(ge=MIN_HORIZON, le=MAX_HORIZON)]
     start: AwareDatetime
     soc_init: Fraction
     soc_final: Fraction
@@ -152,11 +154,15 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
-def current_quarter_hour() -> datetime:
-    now = utc_now()
+def quarter_hour(now: datetime) -> datetime:
+    """The start of the quarter-hour that it is now."""
     return now - timedelta(
         minutes=now.minute % SLOT_MINUTES, seconds=now.second, microseconds=now.microsecond
     )
+
+
+def current_quarter_hour() -> datetime:
+    return quarter_hour(utc_now())
 
 
 class PlanBody(PlanRequest):
@@ -303,6 +309,44 @@ class Settings(BaseModel):
         return self.max_discharge_w * self.discharge_efficiency
 
 
+EntityId = Annotated[str, Field(pattern=r"^[a-z0-9_]+\.[a-z0-9_]+$")]
+
+
+class Sources(BaseModel):
+    """The entities that the integration reads what is not in the request from. Not in the app.
+
+    Not in Settings, because they do not affect the solver.
+    """
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False, frozen=True)
+
+    buy_price: EntityId | None = None
+    sell_price: EntityId | None = None
+    load: EntityId | None = None
+    solar: list[EntityId] = []
+    solar_correction: EntityId | None = None  # multiplies the solar forecast
+    battery_level: EntityId | None = None
+    reserve: EntityId | None = None
+    reserve_percent: Percent | None = None  # instead of the entity
+    # A number and not an entity: what inverters report is low when the battery is nearly full or
+    # resting, and says nothing about later.
+    max_charge_w: Watts | None = None
+
+    @field_validator("solar")
+    @classmethod
+    def _each_only_once(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("the same entity is there twice, and would be counted twice")
+        return value
+
+    @field_validator("reserve_percent")
+    @classmethod
+    def _one_reserve(cls, value: float | None, info: ValidationInfo) -> float | None:
+        if value is not None and info.data.get("reserve"):
+            raise ValueError("choose an entity or a fixed number for the reserve, not both")
+        return value
+
+
 class Broker(BaseModel):
     """How to reach the MQTT broker."""
 
@@ -373,6 +417,7 @@ class SensorMemory(BaseModel):
     plan: PlanResult | None = None
     calculated_at: AwareDatetime | None = None
     failure: str | None = None
+    sources: dict[str, dict[str, str | None]] = {}  # only in the integration
 
 
 class Violation(BaseModel):
