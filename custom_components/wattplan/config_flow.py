@@ -1,6 +1,6 @@
 """One form, used for setup and for later changes."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple
 
 import voluptuous as vol
@@ -19,6 +19,9 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    Selector,
+    SelectSelector,
+    SelectSelectorConfig,
 )
 from homeassistant.helpers.translation import async_get_translations
 from pydantic import ValidationError
@@ -27,14 +30,16 @@ from .const import (
     COLLAPSED,
     DEFAULT_NAME,
     DOMAIN,
+    ENTITIES_BEFORE,
+    HOUSE,
     SECTIONS,
     SOURCE_DOMAINS,
     SOURCE_UNITS,
     SOURCES,
-    SOURCES_BEFORE,
 )
-from .coordinator import build_settings, build_sources
-from .core.models import Settings, Sources
+from .coordinator import build_house, build_settings, build_sources
+from .core.models import HouseSensors, Settings, Sources
+from .load_forecast import async_find_faults
 
 
 class ShownLimits(NumberSelector):
@@ -58,8 +63,13 @@ class OptionalEntity(EntitySelector):
         return None if data in ("", None) else super().__call__(data)
 
 
+class OptionalChoice(SelectSelector):
+    def __call__(self, data: Any) -> str | None:
+        return None if data in ("", None) else super().__call__(data)
+
+
 class Problem(NamedTuple):
-    """The first option that Settings or Sources refused."""
+    """The first option that cannot be used."""
 
     section: str
     error: str  # a key in the translations
@@ -95,14 +105,25 @@ def _source_selector(name: str) -> EntitySelector | NumberSelector:
     return OptionalNumber(config | {"min": limits["minimum"], "max": limits["maximum"]})
 
 
-def _source_fields(values: Any) -> section:
+def _house_selector(name: str) -> EntitySelector | SelectSelector:
+    if name == "battery_power_positive":
+        return OptionalChoice(
+            SelectSelectorConfig(options=["charging", "discharging"], translation_key=name)
+        )
+    domain = "weather" if name == "weather" else "sensor"
+    return OptionalEntity(
+        EntitySelectorConfig(domain=domain, multiple=name in ("solar_power", "car_power"))
+    )
+
+
+def _optional_fields(
+    model: type[Sources | HouseSensors], selector: Callable[[str], Selector], values: Any
+) -> section:
     """Suggested values and not defaults, because a default comes back when it is removed."""
     values = values if isinstance(values, Mapping) else {}
     fields = {
-        vol.Optional(name, description={"suggested_value": values.get(name)}): _source_selector(
-            name
-        )
-        for name in Sources.model_fields
+        vol.Optional(name, description={"suggested_value": values.get(name)}): selector(name)
+        for name in model.model_fields
     }
     return section(vol.Schema(fields), {"collapsed": False})
 
@@ -111,8 +132,13 @@ def _fields(hass: HomeAssistant, values: Mapping[str, Any], problem: Problem | N
     """The sections, filled in with these values, or else the defaults."""
     fields = {}
     for key, options in SECTIONS.items():
-        if key == SOURCES_BEFORE:
-            fields[vol.Optional(SOURCES)] = _source_fields(values.get(SOURCES))
+        if key == ENTITIES_BEFORE:
+            fields[vol.Optional(SOURCES)] = _optional_fields(
+                Sources, _source_selector, values.get(SOURCES)
+            )
+            fields[vol.Optional(HOUSE)] = _optional_fields(
+                HouseSensors, _house_selector, values.get(HOUSE)
+            )
         numbers = {
             vol.Required(
                 name, default=values.get(name, Settings.model_fields[name].default)
@@ -125,24 +151,30 @@ def _fields(hass: HomeAssistant, values: Mapping[str, Any], problem: Problem | N
 
 
 def _options(user_input: Mapping[str, Any]) -> dict[str, Any]:
-    """As they are saved: the options of Settings, and the sources that are filled in."""
+    """As they are saved: the options of Settings, and the entities that are filled in."""
     found = {name: user_input[key][name] for key, options in SECTIONS.items() for name in options}
-    sources = user_input.get(SOURCES, {}).items()
-    if chosen := {name: value for name, value in sources if value not in (None, [])}:
-        found[SOURCES] = chosen
+    for key in (SOURCES, HOUSE):
+        fields = user_input.get(key, {}).items()
+        if chosen := {name: value for name, value in fields if value not in (None, [])}:
+            found[key] = chosen
     return found
 
 
 async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Problem | None:
     key_of = {name: key for key, options in SECTIONS.items() for name in options}
+    key_of |= dict.fromkeys(Sources.model_fields, SOURCES)
+    key_of |= dict.fromkeys(HouseSensors.model_fields, HOUSE)
+    first = None
     try:
         build_settings(hass, options)
-        key_of = dict.fromkeys(Sources.model_fields, SOURCES)
         build_sources(options)
+        house = build_house(options)
     except ValidationError as err:
         first = err.errors()[0]
     else:
-        return None
+        faults = await async_find_faults(hass, house) if house.learns else {}
+        if not faults:
+            return None
 
     texts = await async_get_translations(hass, hass.config.language, "config", {DOMAIN})
 
@@ -153,6 +185,19 @@ async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Prob
     def with_unit(value: float) -> str:
         number = int(value) if value == int(value) else value
         return f"{number} {_unit(hass, name)}".strip()
+
+    if first is None:
+        name, entity_id = next(both for both in house.with_statistics if both[1] in faults)
+        fault = faults[entity_id]
+        placeholders = {"field": display_name(name), "entity": entity_id, "unit": fault.unit}
+        return Problem(HOUSE, fault.kind, placeholders)
+
+    if not first["loc"]:  # about several of the sensors to learn from
+        names = {"total": "house_power", "field": "grid_import_power", "other": "grid_export_power"}
+        names |= first.get("ctx", {})
+        entity_id = names.pop("entity", "")
+        placeholders = {key: display_name(name) for key, name in names.items()}
+        return Problem(HOUSE, first["type"], placeholders | {"entity": entity_id})
 
     name, kind = first["loc"][0], first["type"]
     placeholders = {"field": display_name(name)}
@@ -167,7 +212,13 @@ async def _find_problem(hass: HomeAssistant, options: Mapping[str, Any]) -> Prob
     elif name == "reserve_percent" and kind == "value_error":
         kind = "one_of_two"
         placeholders["other"] = display_name("reserve")
-    elif name == "solar" and kind == "value_error":
+    elif name == "grid_export_power" and kind == "value_error":
+        kind = "both"
+        placeholders["other"] = display_name("grid_import_power")
+    elif name == "battery_power_positive" and kind == "value_error":
+        kind = "sign"
+        placeholders["other"] = display_name("battery_power")
+    elif name in ("solar", "solar_power", "car_power") and kind == "value_error":
         kind = "twice"
     else:
         kind = "invalid"

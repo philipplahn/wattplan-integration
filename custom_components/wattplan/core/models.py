@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from zoneinfo import ZoneInfo
 
 from pydantic import (
@@ -13,7 +13,9 @@ from pydantic import (
     SecretStr,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 SLOT_MINUTES = 15
 SLOT_HOURS = SLOT_MINUTES / 60
@@ -155,10 +157,15 @@ def utc_now() -> datetime:
 
 
 def quarter_hour(now: datetime) -> datetime:
-    """The start of the quarter-hour that it is now."""
-    return now - timedelta(
-        minutes=now.minute % SLOT_MINUTES, seconds=now.second, microseconds=now.microsecond
+    """The start of the quarter-hour that it is now, in the same time zone.
+
+    Calculated in UTC: local times lose which of the two hours it is when winter time starts.
+    """
+    utc = now.astimezone(UTC)
+    start = utc - timedelta(
+        minutes=utc.minute % SLOT_MINUTES, seconds=utc.second, microseconds=utc.microsecond
     )
+    return start.astimezone(now.tzinfo)
 
 
 def current_quarter_hour() -> datetime:
@@ -345,6 +352,93 @@ class Sources(BaseModel):
         if value is not None and info.data.get("reserve"):
             raise ValueError("choose an entity or a fixed number for the reserve, not both")
         return value
+
+
+class HouseSensors(BaseModel):
+    """The entities whose history the integration learns the load from. Not in the app.
+
+    All but the weather need long-term statistics.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    # The whole load. Always preferred: then the grid, the sun and the battery are not used.
+    house_power: EntityId | None = None
+    grid_import_power: EntityId | None = None
+    grid_export_power: Annotated[EntityId | None, Field(validate_default=True)] = None
+    solar_power: list[EntityId] = []
+    battery_power: EntityId | None = None
+    battery_power_positive: Annotated[
+        Literal["charging", "discharging"] | None, Field(validate_default=True)
+    ] = None
+    # Car chargers. Taken away from the load, because the car is planned separately.
+    car_power: list[EntityId] = []
+    outdoor_temperature: EntityId | None = None
+    weather: EntityId | None = None
+
+    @field_validator("grid_export_power")
+    @classmethod
+    def _both_directions(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if "grid_import_power" in info.data and (value is None) != (
+            info.data["grid_import_power"] is None
+        ):
+            raise ValueError("the power from the grid and to the grid are both needed")
+        return value
+
+    @field_validator("solar_power", "car_power")
+    @classmethod
+    def _each_only_once(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("the same entity is there twice, and would be counted twice")
+        return value
+
+    @field_validator("battery_power_positive")
+    @classmethod
+    def _known_sign(cls, value: str | None, info: ValidationInfo) -> str | None:
+        if value is None and info.data.get("battery_power"):
+            raise ValueError("say if the battery power is positive when charging or discharging")
+        return value
+
+    @model_validator(mode="after")
+    def _can_be_learned_from(self) -> Self:
+        """The kinds of errors are also keys in the texts of the form."""
+        chosen = [(name, value) for name, value in self if value]
+        if chosen and not self.learns:
+            raise PydanticCustomError(
+                "no_load", "choose the house's total load, or the power from and to the grid"
+            )
+        field_of: dict[str, str] = {}
+        for name, value in chosen:
+            for entity_id in value if isinstance(value, list) else [value]:
+                if (other := field_of.setdefault(entity_id, name)) != name:
+                    raise PydanticCustomError(
+                        "same_entity",
+                        "{entity} is chosen for both {field} and {other}",
+                        {"entity": entity_id, "field": other, "other": name},
+                    )
+        return self
+
+    @property
+    def learns(self) -> bool:
+        return bool(self.house_power or self.grid_import_power)
+
+    @property
+    def with_statistics(self) -> list[tuple[str, str]]:
+        """The chosen ones that are used, as field and entity ID."""
+        unused = {"weather", "battery_power_positive"}
+        if self.house_power:
+            unused |= {"grid_import_power", "grid_export_power", "solar_power", "battery_power"}
+        chosen = []
+        for name in type(self).model_fields:
+            value = getattr(self, name)
+            if name not in unused:
+                chosen += [(name, x) for x in (value if isinstance(value, list) else [value]) if x]
+        return chosen
+
+    @property
+    def needed(self) -> list[str]:
+        """Without one of these, the load would be wrong."""
+        return [id_ for name, id_ in self.with_statistics if name != "outdoor_temperature"]
 
 
 class Broker(BaseModel):

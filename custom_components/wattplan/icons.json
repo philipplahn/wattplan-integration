@@ -15,6 +15,9 @@
       },
       "status": {
         "default": "mdi:calendar-clock"
+      },
+      "load_forecast": {
+        "default": "mdi:home-lightning-bolt"
       }
     }
   },

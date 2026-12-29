@@ -60,6 +60,32 @@
               "max_charge_w": "The most the battery can charge with. A fixed number, because the power that an inverter reports as available says nothing about later."
             }
           },
+          "house": {
+            "name": "Learn the load",
+            "description": "WattPlan can learn how much electricity your house uses, and make its own load forecast. Choose a sensor for the house's total load, or the power from and to the grid together with solar panels and battery, if you have them. The sensors need long-term statistics. Leave everything empty to turn it off. A load forecast in the request or under Sources is always used first. Measure solar and battery power on the AC side, or the inverter's losses end up in the load of the house. A sensor for the total load avoids this.",
+            "data": {
+              "house_power": "Total load of the house",
+              "grid_import_power": "Power from the grid",
+              "grid_export_power": "Power to the grid",
+              "solar_power": "Solar power",
+              "battery_power": "Battery power",
+              "battery_power_positive": "Battery power is positive",
+              "car_power": "Car chargers",
+              "outdoor_temperature": "Outdoor temperature",
+              "weather": "Weather"
+            },
+            "data_description": {
+              "house_power": "The sensors for the grid, solar and battery are then not used. If this sensor is new, and those for the grid go back much longer, choose the grid, solar and battery instead, so that WattPlan can learn from the longer history.",
+              "grid_import_power": "A power sensor in W or kW, not energy in kWh. Never negative: one sensor that is negative when you sell cannot be used. Not needed with a sensor for the total load.",
+              "grid_export_power": "Never negative either. Needed together with the power from the grid.",
+              "solar_power": "What the panels give now, and not a forecast. Several sensors are added together. Keep the old one if you have replaced it.",
+              "battery_power": "One sensor for both charging and discharging.",
+              "battery_power_positive": "Brands differ. Look at the sensor when the battery charges.",
+              "car_power": "Left out of the house's load, because the car is planned separately.",
+              "outdoor_temperature": "Needed together with the weather to learn how the load follows the temperature. Without them, the forecast is the average of the last 7 days.",
+              "weather": "Gives the temperature ahead. It must have an hourly forecast."
+            }
+          },
           "car": {
             "name": "Car",
             "data": {
@@ -106,7 +132,15 @@
       "above_other": "{field} must not be above {other}, which is {limit}.",
       "invalid": "{field} must be a number.",
       "one_of_two": "Fill in either {field} or {other}, not both.",
-      "twice": "{field} has the same entity twice."
+      "twice": "{field} has the same entity twice.",
+      "both": "Fill in both {other} and {field}, or neither.",
+      "sign": "Fill in {field} too, because you have chosen {other}.",
+      "no_statistics": "{field}: {entity} has no long-term statistics.",
+      "energy": "{field}: {entity} measures energy. Choose a power sensor in W or kW.",
+      "not_power": "{field}: {entity} has the unit {unit}. Choose a power sensor in W or kW.",
+      "not_temperature": "{field}: {entity} has the unit {unit}. Choose a sensor that measures temperature.",
+      "no_load": "Fill in {total}, or both {field} and {other}. Otherwise WattPlan has nothing to learn from.",
+      "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own."
     }
   },
   "options": {
@@ -164,6 +198,32 @@
               "max_charge_w": "The most the battery can charge with. A fixed number, because the power that an inverter reports as available says nothing about later."
             }
           },
+          "house": {
+            "name": "Learn the load",
+            "description": "WattPlan can learn how much electricity your house uses, and make its own load forecast. Choose a sensor for the house's total load, or the power from and to the grid together with solar panels and battery, if you have them. The sensors need long-term statistics. Leave everything empty to turn it off. A load forecast in the request or under Sources is always used first. Measure solar and battery power on the AC side, or the inverter's losses end up in the load of the house. A sensor for the total load avoids this.",
+            "data": {
+              "house_power": "Total load of the house",
+              "grid_import_power": "Power from the grid",
+              "grid_export_power": "Power to the grid",
+              "solar_power": "Solar power",
+              "battery_power": "Battery power",
+              "battery_power_positive": "Battery power is positive",
+              "car_power": "Car chargers",
+              "outdoor_temperature": "Outdoor temperature",
+              "weather": "Weather"
+            },
+            "data_description": {
+              "house_power": "The sensors for the grid, solar and battery are then not used. If this sensor is new, and those for the grid go back much longer, choose the grid, solar and battery instead, so that WattPlan can learn from the longer history.",
+              "grid_import_power": "A power sensor in W or kW, not energy in kWh. Never negative: one sensor that is negative when you sell cannot be used. Not needed with a sensor for the total load.",
+              "grid_export_power": "Never negative either. Needed together with the power from the grid.",
+              "solar_power": "What the panels give now, and not a forecast. Several sensors are added together. Keep the old one if you have replaced it.",
+              "battery_power": "One sensor for both charging and discharging.",
+              "battery_power_positive": "Brands differ. Look at the sensor when the battery charges.",
+              "car_power": "Left out of the house's load, because the car is planned separately.",
+              "outdoor_temperature": "Needed together with the weather to learn how the load follows the temperature. Without them, the forecast is the average of the last 7 days.",
+              "weather": "Gives the temperature ahead. It must have an hourly forecast."
+            }
+          },
           "car": {
             "name": "Car",
             "data": {
@@ -210,7 +270,15 @@
       "above_other": "{field} must not be above {other}, which is {limit}.",
       "invalid": "{field} must be a number.",
       "one_of_two": "Fill in either {field} or {other}, not both.",
-      "twice": "{field} has the same entity twice."
+      "twice": "{field} has the same entity twice.",
+      "both": "Fill in both {other} and {field}, or neither.",
+      "sign": "Fill in {field} too, because you have chosen {other}.",
+      "no_statistics": "{field}: {entity} has no long-term statistics.",
+      "energy": "{field}: {entity} measures energy. Choose a power sensor in W or kW.",
+      "not_power": "{field}: {entity} has the unit {unit}. Choose a power sensor in W or kW.",
+      "not_temperature": "{field}: {entity} has the unit {unit}. Choose a sensor that measures temperature.",
+      "no_load": "Fill in {total}, or both {field} and {other}. Otherwise WattPlan has nothing to learn from.",
+      "same_entity": "{entity} is chosen for both {field} and {other}. Each needs a sensor of its own."
     }
   },
   "exceptions": {
@@ -264,6 +332,9 @@
       "ev_power": {
         "name": "Car power"
       },
+      "load_forecast": {
+        "name": "Load forecast"
+      },
       "status": {
         "name": "Status",
         "state": {
@@ -273,6 +344,14 @@
           "error": "Error",
           "stale": "Stale"
         }
+      }
+    }
+  },
+  "selector": {
+    "battery_power_positive": {
+      "options": {
+        "charging": "When charging",
+        "discharging": "When discharging"
       }
     }
   }

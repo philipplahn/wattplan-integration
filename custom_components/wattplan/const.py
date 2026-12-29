@@ -36,7 +36,6 @@ COLLAPSED = "advanced"
 # Where to read what is not in a request. Both the section in the form and the key in the entry's
 # options. The fields are those of the model Sources, and each is an entity or a number.
 SOURCES = "sources"
-SOURCES_BEFORE = "car"  # the section that comes after it
 _SERIES = ("sensor",)
 _NUMBER = ("sensor", "input_number", "number")
 SOURCE_DOMAINS = {
@@ -49,5 +48,10 @@ SOURCE_DOMAINS = {
     "reserve": _NUMBER,
 }
 SOURCE_UNITS = {"reserve_percent": "%", "max_charge_w": "W"}
+
+# The sensors to learn the load from. Used in the same way as SOURCES, and the fields are those of
+# the model HouseSensors.
+HOUSE = "house"
+ENTITIES_BEFORE = "car"  # the section that comes after both of them
 
 STORAGE_VERSION = 1

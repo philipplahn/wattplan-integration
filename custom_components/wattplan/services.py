@@ -15,7 +15,7 @@ from homeassistant.exceptions import ServiceValidationError
 from .const import DOMAIN
 from .coordinator import Coordinator
 from .core.models import EvaluateBody, PlanBody
-from .core.sources import Built, Problems, RequestError
+from .core.sources import Built, RequestError
 
 PLAN_SCHEMA = vol.Schema({vol.Optional("request", default=dict): dict})
 # The list is checked together with the request, so that the error is the same as in the app.
@@ -42,9 +42,13 @@ def _build[Body: PlanBody](
         raise ServiceValidationError(str(err)) from None
 
 
-def _answer(data: dict[str, Any], problems: Problems) -> dict[str, Any]:
-    """As in the app, plus the problems with the entities, if there are any."""
-    return data | {"sources": problems} if problems else data
+def _answer(data: dict[str, Any], built: Built) -> dict[str, Any]:
+    """As in the app, plus the problems with the entities and unknown fields, if there are any."""
+    if built.problems:
+        data = data | {"sources": built.problems}
+    if built.unknown:
+        data = data | {"unknown_fields": list(built.unknown)}
+    return data
 
 
 async def _async_plan(call: ServiceCall) -> ServiceResponse:
@@ -53,7 +57,7 @@ async def _async_plan(call: ServiceCall) -> ServiceResponse:
     result = await coordinator.async_plan(built)
     if result is None:
         raise _not_loaded()
-    return _answer(result.model_dump(mode="json"), built.problems)
+    return _answer(result.model_dump(mode="json"), built)
 
 
 async def _async_evaluate(call: ServiceCall) -> ServiceResponse:
@@ -61,9 +65,9 @@ async def _async_evaluate(call: ServiceCall) -> ServiceResponse:
     data = {**call.data["request"], "battery_w": call.data["battery_w"]}
     built = _build(coordinator, EvaluateBody, data)
     if built.body is None:
-        return _answer({"status": "error", "message": built.message}, built.problems)
+        return _answer({"status": "error", "message": built.message}, built)
     result = await coordinator.async_evaluate(built.body)
-    return _answer(result.model_dump(mode="json"), built.problems)
+    return _answer(result.model_dump(mode="json"), built)
 
 
 @callback

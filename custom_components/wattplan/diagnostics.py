@@ -32,4 +32,6 @@ async def async_get_config_entry_diagnostics(
         found["last_error"] = coordinator.last_error
         if coordinator.last_problems:
             found["last_problems_with_entities"] = coordinator.last_problems
+        if coordinator.forecaster is not None:
+            found["learned_load"] = coordinator.forecaster.memory.model_dump(mode="json")
     return found

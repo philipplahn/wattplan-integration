@@ -60,6 +60,32 @@
               "max_charge_w": "Det mesta batteriet kan laddas med. Ett fast tal, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare."
             }
           },
+          "house": {
+            "name": "Lär förbrukningen",
+            "description": "WattPlan kan lära sig hur mycket el ditt hus använder och göra en egen förbrukningsprognos. Välj en sensor för husets totala förbrukning, eller effekten från och till elnätet tillsammans med solpaneler och batteri, om du har det. Sensorerna behöver långtidsstatistik. Lämna allt tomt för att stänga av. En förbrukningsprognos i förfrågan eller under Källor används alltid först. Mät effekten från solpaneler och batteri på växelströmssidan (AC), annars räknas växelriktarens förluster som husets förbrukning. Med en sensor för den totala förbrukningen slipper du det.",
+            "data": {
+              "house_power": "Husets totala förbrukning",
+              "grid_import_power": "Effekt från elnätet",
+              "grid_export_power": "Effekt till elnätet",
+              "solar_power": "Soleffekt",
+              "battery_power": "Batterieffekt",
+              "battery_power_positive": "Batterieffekten är positiv",
+              "car_power": "Billaddare",
+              "outdoor_temperature": "Utetemperatur",
+              "weather": "Väder"
+            },
+            "data_description": {
+              "house_power": "Då används inte sensorerna för elnät, sol och batteri. Om den här sensorn är ny, och de för elnätet går tillbaka mycket längre, välj elnät, sol och batteri i stället, så att WattPlan kan lära av den längre historiken.",
+              "grid_import_power": "En effektsensor i W eller kW, inte energi i kWh. Aldrig negativ: en enda sensor som är negativ när du säljer kan inte användas. Behövs inte om du har en sensor för den totala förbrukningen.",
+              "grid_export_power": "Inte heller den är någonsin negativ. Behövs tillsammans med effekten från elnätet.",
+              "solar_power": "Det panelerna ger nu, inte en prognos. Flera sensorer läggs ihop. Behåll den gamla om du har bytt ut den.",
+              "battery_power": "En sensor för både laddning och urladdning.",
+              "battery_power_positive": "Det skiljer sig mellan märken. Titta på sensorn när batteriet laddas.",
+              "car_power": "Räknas bort från husets förbrukning, eftersom bilen planeras för sig.",
+              "outdoor_temperature": "Behövs tillsammans med vädret för att lära hur förbrukningen följer temperaturen. Utan dem blir prognosen genomsnittet av de senaste 7 dagarna.",
+              "weather": "Ger temperaturen framåt. Det måste ha en prognos per timme."
+            }
+          },
           "car": {
             "name": "Bil",
             "data": {
@@ -106,7 +132,15 @@
       "above_other": "{field} får inte vara högre än {other}, som är {limit}.",
       "invalid": "{field} måste vara ett tal.",
       "one_of_two": "Fyll i antingen {field} eller {other}, inte båda.",
-      "twice": "{field} har samma entitet två gånger."
+      "twice": "{field} har samma entitet två gånger.",
+      "both": "Fyll i både {other} och {field}, eller ingen av dem.",
+      "sign": "Fyll i {field} också, eftersom du har valt {other}.",
+      "no_statistics": "{field}: {entity} har ingen långtidsstatistik.",
+      "energy": "{field}: {entity} mäter energi. Välj en effektsensor i W eller kW.",
+      "not_power": "{field}: {entity} har enheten {unit}. Välj en effektsensor i W eller kW.",
+      "not_temperature": "{field}: {entity} har enheten {unit}. Välj en sensor som mäter temperatur.",
+      "no_load": "Fyll i {total}, eller både {field} och {other}. Annars har WattPlan inget att lära av.",
+      "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor."
     }
   },
   "options": {
@@ -164,6 +198,32 @@
               "max_charge_w": "Det mesta batteriet kan laddas med. Ett fast tal, eftersom den effekt som en växelriktare anger som tillgänglig inte säger något om senare."
             }
           },
+          "house": {
+            "name": "Lär förbrukningen",
+            "description": "WattPlan kan lära sig hur mycket el ditt hus använder och göra en egen förbrukningsprognos. Välj en sensor för husets totala förbrukning, eller effekten från och till elnätet tillsammans med solpaneler och batteri, om du har det. Sensorerna behöver långtidsstatistik. Lämna allt tomt för att stänga av. En förbrukningsprognos i förfrågan eller under Källor används alltid först. Mät effekten från solpaneler och batteri på växelströmssidan (AC), annars räknas växelriktarens förluster som husets förbrukning. Med en sensor för den totala förbrukningen slipper du det.",
+            "data": {
+              "house_power": "Husets totala förbrukning",
+              "grid_import_power": "Effekt från elnätet",
+              "grid_export_power": "Effekt till elnätet",
+              "solar_power": "Soleffekt",
+              "battery_power": "Batterieffekt",
+              "battery_power_positive": "Batterieffekten är positiv",
+              "car_power": "Billaddare",
+              "outdoor_temperature": "Utetemperatur",
+              "weather": "Väder"
+            },
+            "data_description": {
+              "house_power": "Då används inte sensorerna för elnät, sol och batteri. Om den här sensorn är ny, och de för elnätet går tillbaka mycket längre, välj elnät, sol och batteri i stället, så att WattPlan kan lära av den längre historiken.",
+              "grid_import_power": "En effektsensor i W eller kW, inte energi i kWh. Aldrig negativ: en enda sensor som är negativ när du säljer kan inte användas. Behövs inte om du har en sensor för den totala förbrukningen.",
+              "grid_export_power": "Inte heller den är någonsin negativ. Behövs tillsammans med effekten från elnätet.",
+              "solar_power": "Det panelerna ger nu, inte en prognos. Flera sensorer läggs ihop. Behåll den gamla om du har bytt ut den.",
+              "battery_power": "En sensor för både laddning och urladdning.",
+              "battery_power_positive": "Det skiljer sig mellan märken. Titta på sensorn när batteriet laddas.",
+              "car_power": "Räknas bort från husets förbrukning, eftersom bilen planeras för sig.",
+              "outdoor_temperature": "Behövs tillsammans med vädret för att lära hur förbrukningen följer temperaturen. Utan dem blir prognosen genomsnittet av de senaste 7 dagarna.",
+              "weather": "Ger temperaturen framåt. Det måste ha en prognos per timme."
+            }
+          },
           "car": {
             "name": "Bil",
             "data": {
@@ -210,7 +270,15 @@
       "above_other": "{field} får inte vara högre än {other}, som är {limit}.",
       "invalid": "{field} måste vara ett tal.",
       "one_of_two": "Fyll i antingen {field} eller {other}, inte båda.",
-      "twice": "{field} har samma entitet två gånger."
+      "twice": "{field} har samma entitet två gånger.",
+      "both": "Fyll i både {other} och {field}, eller ingen av dem.",
+      "sign": "Fyll i {field} också, eftersom du har valt {other}.",
+      "no_statistics": "{field}: {entity} har ingen långtidsstatistik.",
+      "energy": "{field}: {entity} mäter energi. Välj en effektsensor i W eller kW.",
+      "not_power": "{field}: {entity} har enheten {unit}. Välj en effektsensor i W eller kW.",
+      "not_temperature": "{field}: {entity} har enheten {unit}. Välj en sensor som mäter temperatur.",
+      "no_load": "Fyll i {total}, eller både {field} och {other}. Annars har WattPlan inget att lära av.",
+      "same_entity": "{entity} är vald för både {field} och {other}. De behöver var sin sensor."
     }
   },
   "exceptions": {
@@ -264,6 +332,9 @@
       "ev_power": {
         "name": "Bilens effekt"
       },
+      "load_forecast": {
+        "name": "Förbrukningsprognos"
+      },
       "status": {
         "name": "Status",
         "state": {
@@ -273,6 +344,14 @@
           "error": "Fel",
           "stale": "För gammal"
         }
+      }
+    }
+  },
+  "selector": {
+    "battery_power_positive": {
+      "options": {
+        "charging": "Vid laddning",
+        "discharging": "Vid urladdning"
       }
     }
   }

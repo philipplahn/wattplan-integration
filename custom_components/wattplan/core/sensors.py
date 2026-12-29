@@ -1,13 +1,14 @@
 """What the sensors say at a given time. Pure logic: no clock and no MQTT in here."""
 
-from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta, timezone
 from typing import NamedTuple
 
 from .models import SLOT_MINUTES, PlanResult, SensorMemory
 
 STALE_AFTER = timedelta(minutes=40)
 SLOT = timedelta(minutes=SLOT_MINUTES)
+HOUR = timedelta(hours=1)
 STATUSES = ["waiting", "optimal", "feasible", "error", "stale"]
 
 
@@ -17,6 +18,34 @@ class SensorView(NamedTuple):
     key: str
     state: int | float | str | None = None
     attributes: dict | None = None
+
+
+def hourly_view(
+    key: str, values: Sequence[float], start: datetime, until: datetime, now: datetime, more: dict
+) -> SensorView:
+    """One value for each hour from `start`. The times are in the time zone of `now`.
+
+    Unavailable after `until`, when the values are too old to use, and when they do not reach.
+    """
+    # In UTC, because between two local times the clocks can change.
+    index = (now.astimezone(UTC) - start.astimezone(UTC)) // HOUR
+    if now.astimezone(UTC) > until or not 0 <= index < len(values):
+        return SensorView(key)
+    times = (start.astimezone(UTC) + i * HOUR for i in range(len(values)))
+    rows = [
+        {"start": time.astimezone(now.tzinfo).isoformat(), "value": round(value)}
+        for time, value in zip(times, values, strict=True)
+    ]
+    return SensorView(key, rows[index]["value"], more | {"plan": rows})
+
+
+def next_hour_or(until: datetime | None, now: datetime) -> datetime:
+    """When `hourly_view` may next give something else, in UTC."""
+    now = now.astimezone(UTC)
+    change = now.replace(minute=0, second=0, microsecond=0) + HOUR
+    if until is not None and now <= until:
+        change = min(change, until.astimezone(UTC) + timedelta(seconds=1))
+    return change
 
 
 class SensorBoard:

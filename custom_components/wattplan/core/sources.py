@@ -6,14 +6,16 @@ integration uses this.
 
 import math
 from collections.abc import Callable, Mapping
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from pydantic import TypeAdapter, ValidationError
 
+from .learning import LoadMemory
 from .models import (
     MAX_HORIZON,
     MIN_HORIZON,
+    EvRequest,
     Percent,
     PlanBody,
     Price,
@@ -40,6 +42,8 @@ LONGEST_USE = {
     "battery_level": timedelta(minutes=10),
     "reserve": timedelta(minutes=10),
 }
+# The learned forecast is made every hour. When it is older than this, say so.
+LEARNED_FRESH = timedelta(hours=2)
 # The highest correction only catches nonsense, such as a value in per cent.
 LARGEST_CORRECTION = 10
 
@@ -72,11 +76,23 @@ class EntityState(NamedTuple):
 
 
 class Built[Body: PlanBody](NamedTuple):
-    """The request, or why there is none. `problems` is what to say in `sources`."""
+    """The request, or why there is none. `problems` is what to say in `sources`.
+
+    `unknown` is the fields that WattPlan does not know, and so did not use. One of them can be a
+    misspelled field that was read from an entity instead. Empty for a full request.
+    """
 
     body: Body | None
     message: str
     problems: Problems
+    unknown: tuple[str, ...] = ()
+
+
+class Learned(NamedTuple):
+    """The learned load, and what to call it: the user can have renamed its sensor."""
+
+    memory: LoadMemory
+    entity_id: str
 
 
 class _Seen(NamedTuple):
@@ -174,13 +190,18 @@ class SourceReader:
         request: Mapping[str, Any],
         get_state: Callable[[str], EntityState | None],
         now: datetime,
+        learned: Learned | None = None,
     ) -> Built[Body]:
-        """What is in `request` always wins. Raises RequestError if it is wrong or not enough."""
+        """What is in `request` always wins, and then the entity for the load over `learned`.
+
+        Raises RequestError if it is wrong or not enough.
+        """
         required = {name for name, info in model.model_fields.items() if info.is_required()}
         if required <= request.keys():
             return Built(validate(model, request), "", {})
 
-        data, exact = self._checked(model, request, now)
+        data, exact = self._checked(model, request, now, learned is not None)
+        unknown = _unknown_fields(model, request)
         start = data["start"]
         limit = data.get("prediction_horizon", MAX_HORIZON)
         problems: Problems = {}
@@ -201,7 +222,10 @@ class SourceReader:
         needed: dict[str, Quarters] = {}  # by what to call the entity in the message
         for name in SETS_THE_LENGTH:
             if name not in data:
-                reading = read_needed(FROM_SOURCE[name])
+                if name == "load_power_forecast" and not self._entities["load"]:
+                    reading = _read_learned(learned, now, problems, errors)
+                else:
+                    reading = read_needed(FROM_SOURCE[name])
                 if reading.value is not None:
                     data[name] = needed[reading.label] = quarter_hours(reading.value, start, limit)
         if "soc_init" not in data:
@@ -227,7 +251,12 @@ class SourceReader:
             # An entity that was never read may just not be ready yet. If its last value is too
             # old, the plan goes on without it, and says so.
             errors += [r.explanation for r in readings if r.value is None and r.expired is None]
-            roofs = [quarter_hours(r.value, start, length) for r in readings if r.value is not None]
+            # Minutes without a value count as 0, also in a quarter-hour that has one.
+            roofs = [
+                quarter_hours(r.value, start, length, whole=True)
+                for r in readings
+                if r.value is not None
+            ]
             total = add_up([[None] * length, *roofs])
             if roofs and "solar" not in problems and all(value is None for value in total):
                 empty = _Reading(readings[0].entity_id, None, "no values for the time of the plan")
@@ -236,17 +265,17 @@ class SourceReader:
             factor = next((r.value for r in correction if r.value is not None), 1)
             data["pv_power_forecast"] = [(value or 0) * factor for value in total]
         if errors:
-            return Built(None, ". ".join(errors), problems)
+            return Built(None, ". ".join(errors), problems, unknown)
 
         data.setdefault("battery_discharge_availability", [1] * length)
         data["prediction_horizon"] = length
         for name in LISTS:
             if data.get(name) is not None:
                 data[name] = data[name][:length]
-        return Built(validate(model, data), "", problems)
+        return Built(validate(model, data), "", problems, unknown)
 
     def _checked(
-        self, model: type[PlanBody], request: Mapping[str, Any], now: datetime
+        self, model: type[PlanBody], request: Mapping[str, Any], now: datetime, learns: bool
     ) -> tuple[dict[str, Any], bool]:
         """The request with its start, and with its length if that is known.
 
@@ -262,6 +291,8 @@ class SourceReader:
             data.setdefault("prediction_horizon", lengths[0])
 
         may_miss = {name for name, source in FROM_SOURCE.items() if self._has(source)}
+        if learns:
+            may_miss.add("load_power_forecast")
         if may_miss.intersection(SETS_THE_LENGTH):
             may_miss.add("prediction_horizon")
         # Without solar panels, no entity is chosen for them, and the forecast is 0.
@@ -302,9 +333,48 @@ class SourceReader:
         if seen is None:
             return _Reading(entity_id, None, problem)
         at = seen.at.astimezone(now.tzinfo)
-        if source in LONGEST_USE and now - at > LONGEST_USE[source]:
+        # In UTC: between two local times, the hour that the clocks are set back is not counted.
+        age = now.astimezone(UTC) - seen.at.astimezone(UTC)
+        if source in LONGEST_USE and age > LONGEST_USE[source]:
             return _Reading(entity_id, None, problem, expired=at)
         return _Reading(entity_id, seen.value, problem, used_from=at)
+
+
+def _unknown_fields(model: type[PlanBody], request: Mapping[str, Any]) -> tuple[str, ...]:
+    found = [str(name) for name in request if name not in model.model_fields]
+    if isinstance(car := request.get("ev"), Mapping):
+        found += [f"ev.{name}" for name in car if name not in EvRequest.model_fields]
+    return tuple(found)
+
+
+def _read_learned(
+    learned: Learned, now: datetime, problems: Problems, errors: list[str]
+) -> _Reading:
+    """The value is None if there is no forecast, and then `errors` says why."""
+    memory, name = learned
+    forecast = memory.forecast
+    for found in memory.problems:
+        used_from = found.using_data_from and found.using_data_from.astimezone(now.tzinfo)
+        reading = _Reading(found.entity_id, None, found.problem, used_from=used_from)
+        _add_problem(problems, found.source, reading)
+    if forecast is None:
+        errors.append(memory.message)
+        return _Reading(name, None)
+    made_at = forecast.made_at.astimezone(now.tzinfo)
+    age = now.astimezone(UTC) - forecast.made_at.astimezone(UTC)
+    if age > LONGEST_USE["load"]:
+        errors.append(f"The learned load forecast from {made_at:%Y-%m-%d %H:%M} is too old")
+        return _Reading(name, None)
+    hour = timedelta(hours=1)
+    steps = [
+        Step(forecast.start + i * hour, forecast.start + (i + 1) * hour, value)
+        for i, value in enumerate(forecast.watts)
+    ]
+    if age <= LEARNED_FRESH:
+        return _Reading(name, steps)
+    reading = _Reading(name, steps, "it could not be updated", used_from=made_at)
+    _add_problem(problems, "load", reading)
+    return reading
 
 
 def _add_problem(problems: Problems, source: str, reading: _Reading) -> None:

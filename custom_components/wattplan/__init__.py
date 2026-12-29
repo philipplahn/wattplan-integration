@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from .const import DOMAIN
 from .coordinator import Coordinator, WattPlanConfigEntry, plan_store
 from .core.models import explain_errors
+from .load_forecast import load_store
 from .services import async_register_actions
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -45,3 +46,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: WattPlanConfigEntry) ->
 
 async def async_remove_entry(hass: HomeAssistant, entry: WattPlanConfigEntry) -> None:
     await plan_store(hass, entry).async_remove()
+    await load_store(hass, entry).async_remove()

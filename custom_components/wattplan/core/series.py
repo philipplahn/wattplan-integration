@@ -36,7 +36,7 @@ class Series(NamedTuple):
 
 def read_series(attributes: Mapping[str, Any]) -> Series:
     """From the first of the known attributes that the entity has. Raises SeriesError."""
-    for name, (points, unit) in FORMATS.items():
+    for name, (points, unit, lasts) in FORMATS.items():
         if name == "wh_period_15m" and "watts" in attributes and not attributes.get(name):
             raise SeriesError(
                 f"it has the attribute watts but no values in {name}: "
@@ -44,14 +44,19 @@ def read_series(attributes: Mapping[str, Any]) -> Series:
             )
         if attributes.get(name) is not None:
             try:
-                return Series(_steps(points(attributes[name])), unit)
+                return Series(_steps(points(attributes[name]), lasts), unit)
             except SeriesError as err:
                 raise SeriesError(f"the attribute {name} {err}") from None
     raise SeriesError(f"it has none of the attributes {', '.join(FORMATS)}")
 
 
-def quarter_hours(steps: Iterable[Step], start: datetime, count: int = MAX_HORIZON) -> Quarters:
-    """The time-weighted mean of each quarter-hour, over the part of it that has a value."""
+def quarter_hours(
+    steps: Iterable[Step], start: datetime, count: int = MAX_HORIZON, *, whole: bool = False
+) -> Quarters:
+    """The time-weighted mean of each quarter-hour, over the part of it that has a value.
+
+    With `whole`, the rest of such a quarter-hour counts as 0.
+    """
     start = start.astimezone(UTC)
     parts: list[list[tuple[float, float]]] = [[] for _ in range(count)]  # seconds and value
     for step in steps:
@@ -62,6 +67,11 @@ def quarter_hours(steps: Iterable[Step], start: datetime, count: int = MAX_HORIZ
                 break
             overlap = min(step.end, slot + SLOT) - max(step.start, slot)
             parts[i].append((overlap.total_seconds(), step.value))
+    if whole:
+        for part in parts:
+            missing = SLOT.total_seconds() - sum(seconds for seconds, _ in part)
+            if part and missing > 0:
+                part.append((missing, 0.0))
     return [_mean(part) for part in parts]
 
 
@@ -116,20 +126,24 @@ def _from_quarter_hour_energy(data: Any) -> Points:
         yield start, energy if energy is None else energy / SLOT_HOURS
 
 
-# In the order they are looked for. The unit is None when the entity's own unit applies.
-FORMATS: dict[str, tuple[Callable[[Any], Points], str | None]] = {
+# In the order they are looked for. The unit is None when the entity's own unit applies, and the
+# time that each value lasts is None when it lasts until the next one.
+FORMATS: dict[str, tuple[Callable[[Any], Points], str | None, timedelta | None]] = {
     # WattPlan's own sensors, and template sensors.
-    "plan": (_from_list("start", "value"), None),
+    "plan": (_from_list("start", "value"), None, None),
     # Solcast. Always the mean power in kW, although the unit of the sensor is kWh.
-    "detailedForecast": (_from_list("period_start", "pv_estimate"), "kW"),
+    "detailedForecast": (_from_list("period_start", "pv_estimate"), "kW", timedelta(minutes=30)),
     # Open-Meteo Solar Forecast. Wh in the quarter-hour that starts then, whatever the unit of the
     # sensor is. Its attribute `watts` is the power at the end of each quarter-hour, not the mean.
-    "wh_period_15m": (_from_quarter_hour_energy, "W"),
+    "wh_period_15m": (_from_quarter_hour_energy, "W", SLOT),
 }
 
 
-def _steps(points: Points) -> list[Step]:
-    """A value applies until the next start, and the last one as long as the step before it."""
+def _steps(points: Points, lasts: timedelta | None) -> list[Step]:
+    """A value applies until the next start, but at most as long as `lasts`.
+
+    Without `lasts`, the last value applies as long as the step before it.
+    """
     values: dict[datetime, float | None] = {}
     for start, value in points:
         time, number = _time(start), _number(value)
@@ -138,9 +152,13 @@ def _steps(points: Points) -> list[Step]:
     if not values:
         raise SeriesError("is empty")
     starts = sorted(values)
-    # A single value has no step before it.
-    last = min(starts[-1] - starts[-2], LONGEST_LAST_STEP) if len(starts) > 1 else SLOT
+    if lasts is not None:
+        last = lasts
+    else:  # a single value has no step before it
+        last = min(starts[-1] - starts[-2], LONGEST_LAST_STEP) if len(starts) > 1 else SLOT
     ends = [*starts[1:], starts[-1] + last]
+    if lasts is not None:
+        ends = [min(end, start + lasts) for start, end in zip(starts, ends, strict=True)]
     # No value (null) is a gap: the value before it has ended.
     return [
         Step(start, end, values[start])

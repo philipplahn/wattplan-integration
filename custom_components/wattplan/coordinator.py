@@ -1,6 +1,8 @@
 """Runs the solver in a thread, one plan at a time, and keeps the sensors up to date."""
 
 import asyncio
+import hashlib
+import json
 import logging
 from collections.abc import Callable, Mapping
 from datetime import datetime
@@ -22,11 +24,12 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, SOURCES, STORAGE_VERSION
+from .const import DOMAIN, HOUSE, SOURCES, STORAGE_VERSION
 from .core.evaluate import evaluate
 from .core.models import (
     EvaluateBody,
     Evaluation,
+    HouseSensors,
     PlanBody,
     PlanResult,
     SensorMemory,
@@ -35,7 +38,8 @@ from .core.models import (
 )
 from .core.sensors import SensorBoard, SensorView
 from .core.solver import plan
-from .core.sources import Built, EntityState, Problems, SourceReader
+from .core.sources import Built, EntityState, Learned, Problems, SourceReader
+from .load_forecast import LoadForecaster
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -48,13 +52,18 @@ type Show = Callable[[SensorView, bool], None]
 
 def build_settings(hass: HomeAssistant, options: Mapping[str, Any]) -> Settings:
     """Raises ValidationError if an option is wrong. The time zone is always Home Assistant's."""
-    values = {name: value for name, value in options.items() if name != SOURCES}
+    values = {name: value for name, value in options.items() if name not in (SOURCES, HOUSE)}
     return Settings.model_validate({**values, "timezone": hass.config.time_zone})
 
 
 def build_sources(options: Mapping[str, Any]) -> Sources:
     """Raises ValidationError if a source is wrong."""
     return Sources.model_validate(options.get(SOURCES, {}))
+
+
+def build_house(options: Mapping[str, Any]) -> HouseSensors:
+    """Raises ValidationError if a sensor is wrong."""
+    return HouseSensors.model_validate(options.get(HOUSE, {}))
 
 
 def _entity_state(state: State | None) -> EntityState | None:
@@ -82,21 +91,35 @@ class Coordinator:
         self.last_problems: Problems = {}
         self.settings  # noqa: B018  so that wrong options stop the setup
         self._reader = SourceReader(build_sources(entry.options), hass.config.currency)
+        house = build_house(entry.options)
+        self.forecaster = LoadForecaster(hass, entry, house) if house.learns else None
+        self._told: set[tuple[str, ...]] = set()  # unknown fields that are in the log
 
     @property
     def settings(self) -> Settings:
         return build_settings(self._hass, self._entry.options)
 
+    @property
+    def _made_with(self) -> str:
+        """The same as long as nothing that a plan can depend on is changed."""
+        config = self._hass.config
+        everything = [dict(self._entry.options), config.currency, config.time_zone]
+        return hashlib.sha256(json.dumps(everything, sort_keys=True).encode()).hexdigest()
+
     async def async_start(self) -> None:
         """Go on from the saved plan, if there is one, and follow the quarter-hours."""
         try:
             saved = await self._store.async_load()
-            if saved is not None:
+            # A plan made with other options is not a plan for this home any more. Nor is one that
+            # does not say, from before 0.8.0.
+            if saved is not None and saved.get("made_with") == self._made_with:
                 memory = SensorMemory.model_validate(saved)
                 self._board.restore(memory)
                 self.last_error = memory.failure
         except Exception as err:  # whatever is wrong with the file, it must not stop the setup
             _LOGGER.warning("The saved plan is not used, so WattPlan waits for a new one: %s", err)
+        if self.forecaster is not None:
+            await self.forecaster.async_start()
         self._set_timer()
         self._entry.async_on_unload(self._stop_timer)
         if entity_ids := self._reader.entity_ids:
@@ -115,9 +138,20 @@ class Coordinator:
         self, model: type[Body], request: Mapping[str, Any]
     ) -> Built[Body]:
         """What is not in the request comes from the entities, as they are now."""
-        return self._reader.build(
-            model, request, lambda id_: _entity_state(self._hass.states.get(id_)), dt_util.now()
+        built = self._reader.build(
+            model,
+            request,
+            lambda id_: _entity_state(self._hass.states.get(id_)),
+            dt_util.now(),
+            self.forecaster and Learned(self.forecaster.memory, self.forecaster.entity_id),
         )
+        if built.unknown and built.unknown not in self._told:
+            self._told.add(built.unknown)  # an automation can send the same every minute
+            _LOGGER.warning(
+                "The request has fields that WattPlan does not know and did not use: %s",
+                ", ".join(built.unknown),
+            )
+        return built
 
     @callback
     def _source_changed(self, event: Event[EventStateChangedData]) -> None:
@@ -136,6 +170,7 @@ class Coordinator:
         async with self._solving:
             if self._stopped:
                 return None
+            made_with = self._made_with  # now: new options do not wait for the solver
             if built.body is None:
                 result = PlanResult(status="error", message=built.message)
             else:
@@ -156,7 +191,8 @@ class Coordinator:
             except Exception:
                 _LOGGER.exception("Could not update the sensors")
             try:
-                await self._store.async_save(self._board.memory.model_dump(mode="json"))
+                memory = self._board.memory.model_dump(mode="json")
+                await self._store.async_save(memory | {"made_with": made_with})
             except Exception:
                 _LOGGER.exception("Could not save the plan")
             return result

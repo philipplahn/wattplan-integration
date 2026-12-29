@@ -1,4 +1,5 @@
-"""The same six sensors as the app has. What they say is decided in core/sensors.py."""
+"""The same six sensors as the app has, and the learned load forecast. What they say is decided in
+core/sensors.py."""
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -16,6 +17,7 @@ from .const import DOMAIN
 from .coordinator import WattPlanConfigEntry
 from .core import __version__
 from .core.sensors import STATUSES, SensorView
+from .load_forecast import LOAD_FORECAST
 
 PARALLEL_UPDATES = 0
 
@@ -60,9 +62,10 @@ async def async_setup_entry(
     entry: WattPlanConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_entities(
-        WattPlanSensor(entry, description, hass.config.currency) for description in SENSORS
-    )
+    currency = hass.config.currency
+    async_add_entities(WattPlanSensor(entry, description, currency) for description in SENSORS)
+    if entry.runtime_data.forecaster is not None:
+        async_add_entities([LoadForecastSensor(entry, _power(LOAD_FORECAST), currency)])
 
 
 class WattPlanSensor(SensorEntity):
@@ -108,3 +111,10 @@ class WattPlanSensor(SensorEntity):
         self._attr_force_update = always
         self.async_write_ha_state()
         self._attr_force_update = False
+
+
+class LoadForecastSensor(WattPlanSensor):
+    """Only there when the user has chosen sensors to learn from."""
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(self._coordinator.forecaster.async_add_sensor(self._show))
