@@ -1,0 +1,29 @@
+{
+  "entity": {
+    "sensor": {
+      "battery_power": {
+        "default": "mdi:home-battery"
+      },
+      "grid_power": {
+        "default": "mdi:transmission-tower"
+      },
+      "soc": {
+        "default": "mdi:battery-clock"
+      },
+      "ev_power": {
+        "default": "mdi:ev-station"
+      },
+      "status": {
+        "default": "mdi:calendar-clock"
+      }
+    }
+  },
+  "services": {
+    "plan": {
+      "service": "mdi:calendar-clock"
+    },
+    "evaluate": {
+      "service": "mdi:calculator"
+    }
+  }
+}

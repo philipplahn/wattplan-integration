@@ -1,0 +1,16 @@
+plan:
+  fields:
+    request:
+      required: true
+      selector:
+        object:
+evaluate:
+  fields:
+    request:
+      required: true
+      selector:
+        object:
+    battery_w:
+      required: true
+      selector:
+        object:

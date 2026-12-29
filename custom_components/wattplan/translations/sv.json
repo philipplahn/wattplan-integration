@@ -1,0 +1,223 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ställ in WattPlan",
+        "description": "Standardvärdena passar priser i SEK. Ändra även kostnaderna om du har en annan valuta. WattPlan styr aldrig något.",
+        "data": {
+          "name": "Namn"
+        },
+        "data_description": {
+          "name": "Används som namn och i entiteternas ID."
+        },
+        "sections": {
+          "battery_and_grid": {
+            "name": "Batteri och elnät",
+            "data": {
+              "battery_capacity_wh": "Batterikapacitet",
+              "charge_efficiency": "Verkningsgrad vid laddning",
+              "discharge_efficiency": "Verkningsgrad vid urladdning",
+              "max_discharge_w": "Högsta urladdningseffekt",
+              "soc_max": "Högsta batterinivå",
+              "max_import_w": "Högsta effekt från elnätet",
+              "max_export_w": "Högsta effekt till elnätet",
+              "inverter_max_w": "Växelriktarens gräns"
+            },
+            "data_description": {
+              "battery_capacity_wh": "Användbar energi i ett fullt batteri.",
+              "charge_efficiency": "Från 0 till 1. 0,95 betyder att 5 % går förlorat vid laddning.",
+              "discharge_efficiency": "Från 0 till 1. 0,95 betyder att 5 % går förlorat vid urladdning.",
+              "max_discharge_w": "Före förluster. 13684 W ger huset 13000 W vid verkningsgraden 0,95.",
+              "soc_max": "Från 0 till 1, där 1 är fullt.",
+              "max_import_w": "Det mesta huset får ta från elnätet.",
+              "max_export_w": "Det mesta huset får skicka till elnätet.",
+              "inverter_max_w": "Högsta effekt genom växelriktaren, åt båda hållen."
+            }
+          },
+          "car": {
+            "name": "Bil",
+            "data": {
+              "ev_max_power_w": "Högsta laddeffekt för bilen",
+              "ev_min_power_w": "Lägsta laddeffekt för bilen",
+              "ev_keep_charging_margin": "Marginal för att fortsätta ladda bilen"
+            },
+            "data_description": {
+              "ev_max_power_w": "Det mesta bilen laddar med. 11000 är 16 A på tre faser.",
+              "ev_min_power_w": "Bilen kan inte ladda med mindre. 4140 är 6 A på tre faser. Får inte vara högre än högsta laddeffekten.",
+              "ev_keep_charging_margin": "I din valuta per kWh. En bil som redan laddar fortsätter om det kostar högst så här mycket mer nu än senare. 0 stänger av."
+            }
+          },
+          "advanced": {
+            "name": "Avancerat",
+            "data": {
+              "wear_cost_per_kwh": "Batterislitage",
+              "min_battery_power_w": "Lägsta batterieffekt",
+              "power_change_cost": "Kostnad för att ändra effekt",
+              "reserve_shortfall_cost": "Kostnad under reserven",
+              "mip_gap": "Lösarens marginal (relativ)",
+              "mip_gap_abs": "Lösarens marginal (absolut)",
+              "solver_timeout_s": "Lösarens tidsgräns"
+            },
+            "data_description": {
+              "wear_cost_per_kwh": "Kostnad för varje urladdad kWh.",
+              "min_battery_power_w": "Batteriet vilar eller går med minst den här effekten. Sänks av sig själv vid litet solöverskott, liten förbrukning eller låg effektgräns. 0 stänger av.",
+              "power_change_cost": "I din valuta per kW ändring mellan två kvartar. Högre ger färre byten mellan drift och vila. 0 stänger av.",
+              "reserve_shortfall_cost": "I din valuta per saknad kWh och timme när planen börjar under lägsta nivån. Ett högre värde gör att batteriet fylls på tidigare.",
+              "mip_gap": "Hur långt från den bästa planen lösaren får stanna, som andel av kostnaden.",
+              "mip_gap_abs": "Hur långt från den bästa planen lösaren får stanna.",
+              "solver_timeout_s": "Efter detta används den bästa planen hittills, med statusen feasible."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "check_section": "Kontrollera den markerade sektionen.",
+      "greater_than": "{field} måste vara över {limit}.",
+      "greater_than_equal": "{field} måste vara minst {limit}.",
+      "less_than": "{field} måste vara under {limit}.",
+      "less_than_equal": "{field} får vara högst {limit}.",
+      "above_other": "{field} får inte vara högre än {other}, som är {limit}.",
+      "invalid": "{field} måste vara ett tal."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Alternativ för WattPlan",
+        "description": "WattPlan laddas om när du sparar ändringar.",
+        "sections": {
+          "battery_and_grid": {
+            "name": "Batteri och elnät",
+            "data": {
+              "battery_capacity_wh": "Batterikapacitet",
+              "charge_efficiency": "Verkningsgrad vid laddning",
+              "discharge_efficiency": "Verkningsgrad vid urladdning",
+              "max_discharge_w": "Högsta urladdningseffekt",
+              "soc_max": "Högsta batterinivå",
+              "max_import_w": "Högsta effekt från elnätet",
+              "max_export_w": "Högsta effekt till elnätet",
+              "inverter_max_w": "Växelriktarens gräns"
+            },
+            "data_description": {
+              "battery_capacity_wh": "Användbar energi i ett fullt batteri.",
+              "charge_efficiency": "Från 0 till 1. 0,95 betyder att 5 % går förlorat vid laddning.",
+              "discharge_efficiency": "Från 0 till 1. 0,95 betyder att 5 % går förlorat vid urladdning.",
+              "max_discharge_w": "Före förluster. 13684 W ger huset 13000 W vid verkningsgraden 0,95.",
+              "soc_max": "Från 0 till 1, där 1 är fullt.",
+              "max_import_w": "Det mesta huset får ta från elnätet.",
+              "max_export_w": "Det mesta huset får skicka till elnätet.",
+              "inverter_max_w": "Högsta effekt genom växelriktaren, åt båda hållen."
+            }
+          },
+          "car": {
+            "name": "Bil",
+            "data": {
+              "ev_max_power_w": "Högsta laddeffekt för bilen",
+              "ev_min_power_w": "Lägsta laddeffekt för bilen",
+              "ev_keep_charging_margin": "Marginal för att fortsätta ladda bilen"
+            },
+            "data_description": {
+              "ev_max_power_w": "Det mesta bilen laddar med. 11000 är 16 A på tre faser.",
+              "ev_min_power_w": "Bilen kan inte ladda med mindre. 4140 är 6 A på tre faser. Får inte vara högre än högsta laddeffekten.",
+              "ev_keep_charging_margin": "I din valuta per kWh. En bil som redan laddar fortsätter om det kostar högst så här mycket mer nu än senare. 0 stänger av."
+            }
+          },
+          "advanced": {
+            "name": "Avancerat",
+            "data": {
+              "wear_cost_per_kwh": "Batterislitage",
+              "min_battery_power_w": "Lägsta batterieffekt",
+              "power_change_cost": "Kostnad för att ändra effekt",
+              "reserve_shortfall_cost": "Kostnad under reserven",
+              "mip_gap": "Lösarens marginal (relativ)",
+              "mip_gap_abs": "Lösarens marginal (absolut)",
+              "solver_timeout_s": "Lösarens tidsgräns"
+            },
+            "data_description": {
+              "wear_cost_per_kwh": "Kostnad för varje urladdad kWh.",
+              "min_battery_power_w": "Batteriet vilar eller går med minst den här effekten. Sänks av sig själv vid litet solöverskott, liten förbrukning eller låg effektgräns. 0 stänger av.",
+              "power_change_cost": "I din valuta per kW ändring mellan två kvartar. Högre ger färre byten mellan drift och vila. 0 stänger av.",
+              "reserve_shortfall_cost": "I din valuta per saknad kWh och timme när planen börjar under lägsta nivån. Ett högre värde gör att batteriet fylls på tidigare.",
+              "mip_gap": "Hur långt från den bästa planen lösaren får stanna, som andel av kostnaden.",
+              "mip_gap_abs": "Hur långt från den bästa planen lösaren får stanna.",
+              "solver_timeout_s": "Efter detta används den bästa planen hittills, med statusen feasible."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "check_section": "Kontrollera den markerade sektionen.",
+      "greater_than": "{field} måste vara över {limit}.",
+      "greater_than_equal": "{field} måste vara minst {limit}.",
+      "less_than": "{field} måste vara under {limit}.",
+      "less_than_equal": "{field} får vara högst {limit}.",
+      "above_other": "{field} får inte vara högre än {other}, som är {limit}.",
+      "invalid": "{field} måste vara ett tal."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "WattPlan är inte laddat. Kontrollera det under Inställningar > Enheter och tjänster."
+    },
+    "invalid_options": {
+      "message": "Ett alternativ godtas inte: {problem}. Öppna alternativen, rätta det och spara."
+    }
+  },
+  "services": {
+    "plan": {
+      "name": "Gör en plan",
+      "description": "Räknar ut det billigaste schemat för batteriet. Styr aldrig något.",
+      "fields": {
+        "request": {
+          "name": "Förfrågan",
+          "description": "Priser, prognoser och batteriets läge: samma fält som i WattPlan-appen."
+        }
+      }
+    },
+    "evaluate": {
+      "name": "Prissätt ett schema",
+      "description": "Räknar ut vad ett batterischema kostar och vilka gränser det bryter. Styr aldrig något.",
+      "fields": {
+        "request": {
+          "name": "Förfrågan",
+          "description": "Samma som när du gör en plan."
+        },
+        "battery_w": {
+          "name": "Batterieffekt",
+          "description": "En effekt i W per kvart. Positiv vid urladdning."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery_power": {
+        "name": "Batterieffekt"
+      },
+      "grid_power": {
+        "name": "Näteffekt"
+      },
+      "soc": {
+        "name": "Batterinivå"
+      },
+      "cost": {
+        "name": "Kostnad"
+      },
+      "ev_power": {
+        "name": "Bilens effekt"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "waiting": "Väntar",
+          "optimal": "Bästa planen",
+          "feasible": "Giltig plan",
+          "error": "Fel",
+          "stale": "För gammal"
+        }
+      }
+    }
+  }
+}

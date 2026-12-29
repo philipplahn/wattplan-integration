@@ -1,0 +1,223 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up WattPlan",
+        "description": "The defaults suit prices in SEK. In another currency, change the costs too. WattPlan never controls anything.",
+        "data": {
+          "name": "Name"
+        },
+        "data_description": {
+          "name": "Used as the name and in the entity IDs."
+        },
+        "sections": {
+          "battery_and_grid": {
+            "name": "Battery and grid",
+            "data": {
+              "battery_capacity_wh": "Battery capacity",
+              "charge_efficiency": "Charge efficiency",
+              "discharge_efficiency": "Discharge efficiency",
+              "max_discharge_w": "Highest discharge power",
+              "soc_max": "Highest battery level",
+              "max_import_w": "Highest power from the grid",
+              "max_export_w": "Highest power to the grid",
+              "inverter_max_w": "Inverter limit"
+            },
+            "data_description": {
+              "battery_capacity_wh": "Usable energy in a full battery.",
+              "charge_efficiency": "From 0 to 1. 0.95 means that 5 % is lost when charging.",
+              "discharge_efficiency": "From 0 to 1. 0.95 means that 5 % is lost when discharging.",
+              "max_discharge_w": "Before losses. 13684 W gives 13000 W to the house at 0.95 efficiency.",
+              "soc_max": "From 0 to 1, where 1 is full.",
+              "max_import_w": "The most the house may take from the grid.",
+              "max_export_w": "The most the house may send to the grid.",
+              "inverter_max_w": "Highest power through the inverter, in both directions."
+            }
+          },
+          "car": {
+            "name": "Car",
+            "data": {
+              "ev_max_power_w": "Highest car power",
+              "ev_min_power_w": "Lowest car power",
+              "ev_keep_charging_margin": "Margin to keep the car charging"
+            },
+            "data_description": {
+              "ev_max_power_w": "The most the car charges with. 11000 is 16 A on three phases.",
+              "ev_min_power_w": "The car cannot charge with less. 4140 is 6 A on three phases. Must not be above the highest car power.",
+              "ev_keep_charging_margin": "In your currency per kWh. A car that already charges goes on if now costs at most this much more than later. 0 turns it off."
+            }
+          },
+          "advanced": {
+            "name": "Advanced",
+            "data": {
+              "wear_cost_per_kwh": "Battery wear",
+              "min_battery_power_w": "Lowest battery power",
+              "power_change_cost": "Cost of changing power",
+              "reserve_shortfall_cost": "Cost below the reserve",
+              "mip_gap": "Solver gap (relative)",
+              "mip_gap_abs": "Solver gap (absolute)",
+              "solver_timeout_s": "Solver time limit"
+            },
+            "data_description": {
+              "wear_cost_per_kwh": "Cost for each discharged kWh.",
+              "min_battery_power_w": "The battery rests or runs at least at this power. Lowered by itself for a small solar surplus, a small load or a low power limit. 0 turns it off.",
+              "power_change_cost": "In your currency per kW of change between two quarter-hours. Higher gives fewer switches between running and resting. 0 turns it off.",
+              "reserve_shortfall_cost": "In your currency per missing kWh per hour when the plan starts below the lowest level. A higher value refills the battery sooner.",
+              "mip_gap": "How far from the best plan the solver may stop, as a share of the cost.",
+              "mip_gap_abs": "How far from the best plan the solver may stop.",
+              "solver_timeout_s": "After this, the best plan so far is used and marked as feasible."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "check_section": "Check the marked section.",
+      "greater_than": "{field} must be above {limit}.",
+      "greater_than_equal": "{field} must be at least {limit}.",
+      "less_than": "{field} must be below {limit}.",
+      "less_than_equal": "{field} must be at most {limit}.",
+      "above_other": "{field} must not be above {other}, which is {limit}.",
+      "invalid": "{field} must be a number."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "WattPlan options",
+        "description": "WattPlan reloads when you save changes.",
+        "sections": {
+          "battery_and_grid": {
+            "name": "Battery and grid",
+            "data": {
+              "battery_capacity_wh": "Battery capacity",
+              "charge_efficiency": "Charge efficiency",
+              "discharge_efficiency": "Discharge efficiency",
+              "max_discharge_w": "Highest discharge power",
+              "soc_max": "Highest battery level",
+              "max_import_w": "Highest power from the grid",
+              "max_export_w": "Highest power to the grid",
+              "inverter_max_w": "Inverter limit"
+            },
+            "data_description": {
+              "battery_capacity_wh": "Usable energy in a full battery.",
+              "charge_efficiency": "From 0 to 1. 0.95 means that 5 % is lost when charging.",
+              "discharge_efficiency": "From 0 to 1. 0.95 means that 5 % is lost when discharging.",
+              "max_discharge_w": "Before losses. 13684 W gives 13000 W to the house at 0.95 efficiency.",
+              "soc_max": "From 0 to 1, where 1 is full.",
+              "max_import_w": "The most the house may take from the grid.",
+              "max_export_w": "The most the house may send to the grid.",
+              "inverter_max_w": "Highest power through the inverter, in both directions."
+            }
+          },
+          "car": {
+            "name": "Car",
+            "data": {
+              "ev_max_power_w": "Highest car power",
+              "ev_min_power_w": "Lowest car power",
+              "ev_keep_charging_margin": "Margin to keep the car charging"
+            },
+            "data_description": {
+              "ev_max_power_w": "The most the car charges with. 11000 is 16 A on three phases.",
+              "ev_min_power_w": "The car cannot charge with less. 4140 is 6 A on three phases. Must not be above the highest car power.",
+              "ev_keep_charging_margin": "In your currency per kWh. A car that already charges goes on if now costs at most this much more than later. 0 turns it off."
+            }
+          },
+          "advanced": {
+            "name": "Advanced",
+            "data": {
+              "wear_cost_per_kwh": "Battery wear",
+              "min_battery_power_w": "Lowest battery power",
+              "power_change_cost": "Cost of changing power",
+              "reserve_shortfall_cost": "Cost below the reserve",
+              "mip_gap": "Solver gap (relative)",
+              "mip_gap_abs": "Solver gap (absolute)",
+              "solver_timeout_s": "Solver time limit"
+            },
+            "data_description": {
+              "wear_cost_per_kwh": "Cost for each discharged kWh.",
+              "min_battery_power_w": "The battery rests or runs at least at this power. Lowered by itself for a small solar surplus, a small load or a low power limit. 0 turns it off.",
+              "power_change_cost": "In your currency per kW of change between two quarter-hours. Higher gives fewer switches between running and resting. 0 turns it off.",
+              "reserve_shortfall_cost": "In your currency per missing kWh per hour when the plan starts below the lowest level. A higher value refills the battery sooner.",
+              "mip_gap": "How far from the best plan the solver may stop, as a share of the cost.",
+              "mip_gap_abs": "How far from the best plan the solver may stop.",
+              "solver_timeout_s": "After this, the best plan so far is used and marked as feasible."
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "check_section": "Check the marked section.",
+      "greater_than": "{field} must be above {limit}.",
+      "greater_than_equal": "{field} must be at least {limit}.",
+      "less_than": "{field} must be below {limit}.",
+      "less_than_equal": "{field} must be at most {limit}.",
+      "above_other": "{field} must not be above {other}, which is {limit}.",
+      "invalid": "{field} must be a number."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "WattPlan is not loaded. Check it under Settings > Devices & services."
+    },
+    "invalid_options": {
+      "message": "An option is not accepted: {problem}. Open the options, correct it and save."
+    }
+  },
+  "services": {
+    "plan": {
+      "name": "Make a plan",
+      "description": "Calculates the cheapest schedule for the battery. It never controls anything.",
+      "fields": {
+        "request": {
+          "name": "Request",
+          "description": "Prices, forecasts and the state of the battery: the same fields as in the WattPlan app."
+        }
+      }
+    },
+    "evaluate": {
+      "name": "Price a schedule",
+      "description": "Calculates what a battery schedule costs and which limits it breaks. It never controls anything.",
+      "fields": {
+        "request": {
+          "name": "Request",
+          "description": "The same as for making a plan."
+        },
+        "battery_w": {
+          "name": "Battery power",
+          "description": "One power in W per quarter-hour. Positive when discharging."
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "battery_power": {
+        "name": "Battery power"
+      },
+      "grid_power": {
+        "name": "Grid power"
+      },
+      "soc": {
+        "name": "Battery level"
+      },
+      "cost": {
+        "name": "Cost"
+      },
+      "ev_power": {
+        "name": "Car power"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "waiting": "Waiting",
+          "optimal": "Optimal",
+          "feasible": "Feasible",
+          "error": "Error",
+          "stale": "Stale"
+        }
+      }
+    }
+  }
+}

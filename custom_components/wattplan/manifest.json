@@ -1,0 +1,13 @@
+{
+  "domain": "wattplan",
+  "name": "WattPlan",
+  "codeowners": ["@philipplahn"],
+  "config_flow": true,
+  "documentation": "https://github.com/philipplahn/wattplan-integration",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/philipplahn/wattplan-integration/issues",
+  "requirements": ["highspy>=1.15.1", "pydantic>=2.11"],
+  "single_config_entry": true,
+  "version": "0.6.0"
+}
