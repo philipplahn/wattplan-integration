@@ -5,8 +5,8 @@ import hashlib
 import json
 import logging
 from collections import deque
-from collections.abc import Callable, Mapping
-from datetime import datetime
+from collections.abc import Callable, Coroutine, Mapping
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -22,6 +22,7 @@ from homeassistant.helpers.event import (
     async_track_point_in_utc_time,
     async_track_state_change_event,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -44,10 +45,13 @@ from .core.solver import plan
 from .core.sources import Built, EntityState, Learned, Problems, SourceReader
 from .load_forecast import LoadForecaster
 from .planner import Planner
+from .solar_curves import SolarCurves
 
 _LOGGER = logging.getLogger(__name__)
 
 LAST_PLANS = 20  # in the diagnostics
+# Entities from other integrations are often late after a start.
+PATIENCE = timedelta(minutes=5)
 
 type WattPlanConfigEntry = ConfigEntry[Coordinator]
 type Show = Callable[[SensorView, bool], None]
@@ -95,15 +99,16 @@ class Coordinator:
         self._unfinished = 0  # plans, with those that wait for their turn or have not begun
         self._stopped = False  # no more plans
         self._unloaded = False  # no more timers
+        self.patient_until: datetime | None = None  # None: Home Assistant has not started
         # For the diagnostics.
         self.last_request: PlanBody | None = None
         self.last_answer: PlanResult | None = None
         self.last_error: str | None = None
         self.last_problems: Problems = {}
         self.last_plans: deque[dict[str, Any]] = deque(maxlen=LAST_PLANS)
-        self._reader = SourceReader(
-            build_sources(entry.options), hass.config.currency, self.settings.max_discharge_w
-        )
+        sources = build_sources(entry.options)
+        self._reader = SourceReader(sources, hass.config.currency, self.settings.max_discharge_w)
+        self._curves = SolarCurves(hass, sources.solar, self._reader)
         house = build_house(entry.options)
         self.forecaster = LoadForecaster(hass, entry, house) if house.learns else None
         by_itself = build_planning(entry.options).by_itself
@@ -148,7 +153,15 @@ class Coordinator:
         if self.planner is not None:
             # Also when the rest of the setup fails.
             self._entry.async_on_unload(self.planner.async_stop)
-            self.planner.async_start()
+        # The saved plan is shown until then.
+        self._entry.async_on_unload(async_at_started(self._hass, self._started))
+
+    @callback
+    def _started(self, _: HomeAssistant) -> None:
+        now = dt_util.utcnow()
+        self.patient_until = now + PATIENCE
+        if self.planner is not None:
+            self.planner.async_start(now)
 
     async def async_stop(self) -> None:
         """Waits for the plan that is being made. Calls that wait in line get None at once."""
@@ -165,17 +178,23 @@ class Coordinator:
         self._stopped = self._unloaded = True
         self._stop_timer()
 
+    async def async_solar_curves(self, request: Mapping[str, Any]) -> dict[str, EntityState]:
+        """Before `build_request`, which cannot wait for other integrations."""
+        return {} if "pv_power_forecast" in request else await self._curves.async_read()
+
     @callback
     def build_request[Body: PlanBody](
-        self, model: type[Body], request: Mapping[str, Any]
+        self, model: type[Body], request: Mapping[str, Any], curves: Mapping[str, EntityState]
     ) -> Built[Body]:
-        """What is not in the request comes from the entities, as they are now."""
+        """What is not in the request comes from the entities, as they are now, and `curves`."""
         built = self._reader.build(
             model,
             request,
             lambda id_: _entity_state(self._hass.states.get(id_)),
             dt_util.now(),
             self.forecaster and Learned(self.forecaster.memory, self.forecaster.entity_id),
+            curves,
+            wait_for_sun=self.patient_until is None or dt_util.utcnow() < self.patient_until,
         )
         if built.unknown and built.unknown not in self._told:
             self._told.add(built.unknown)  # an automation can send the same every minute
@@ -206,6 +225,11 @@ class Coordinator:
         """Entities that are late after a start are not an error."""
         self._board.wait_for(f"Waiting until everything is ready: {what}")
         self._update_sensors(dt_util.utcnow(), finished=False)
+
+    @callback
+    def async_start_check(self, check: Coroutine[Any, Any, None]) -> None:
+        """Unloading cancels it."""
+        self._entry.async_create_background_task(self._hass, check, "WattPlan check")
 
     @callback
     def async_start_plan(self, built: Built[PlanBody], reason: Reason) -> None:

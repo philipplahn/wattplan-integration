@@ -5,7 +5,7 @@ integration uses this.
 """
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
@@ -26,10 +26,12 @@ from .models import (
     quarter_hour,
 )
 from .series import (
+    NO_FORMAT,
     Quarters,
     SeriesError,
     Step,
     add_up,
+    has_known_format,
     plan_length,
     quarter_hours,
     read_series,
@@ -77,6 +79,9 @@ LISTS = (
     *("charge_power_max_forecast", "discharge_power_max_forecast"),
 )
 
+# Why a sensor whose curve comes from its integration has none.
+NO_CURVE = "its integration gives no solar forecast that can be used right now"
+
 type Problems = dict[str, dict[str, str | None]]
 
 
@@ -87,6 +92,10 @@ class RequestError(ValueError):
 class EntityState(NamedTuple):
     state: str
     attributes: Mapping[str, Any]
+
+
+# For a solar entity whose curve is already counted with another entity.
+COUNTED = EntityState("", {})
 
 
 class Built[Body: PlanBody](NamedTuple):
@@ -129,7 +138,7 @@ class _Reading(NamedTuple):
 
     @property
     def not_ready(self) -> bool:
-        return self.problem in ("missing", "unavailable", "unknown")
+        return self.problem in ("missing", "unavailable", "unknown", NO_CURVE)
 
     @property
     def label(self) -> str:
@@ -139,7 +148,7 @@ class _Reading(NamedTuple):
     def explanation(self) -> str:
         if self.problem == "missing":
             text = f"{self.entity_id} does not exist"
-        elif self.not_ready:
+        elif self.not_ready and self.problem != NO_CURVE:
             text = f"{self.entity_id} is {self.problem}"
         else:
             text = f"{self.entity_id} cannot be used: {self.problem}"
@@ -198,8 +207,8 @@ class SourceReader:
         self._parsers: dict[str, Callable[[EntityState], Any]] = {
             "buy_price": lambda entity: _price(entity, currency),
             "sell_price": lambda entity: _price(entity, currency),
-            "load": _power,
-            "solar": _power,
+            "load": read_power,
+            "solar": _solar,
             "solar_correction": _correction,
             "battery_level": _level,
             "reserve": _level,
@@ -242,6 +251,11 @@ class SourceReader:
             if problem is None:
                 self._seen[source, entity_id] = _Seen(value, now)
 
+    def forget_solar(self, entity_ids: Iterable[str]) -> None:
+        """When the curve that they were read from is no longer to be used."""
+        for entity_id in entity_ids:
+            self._seen.pop(("solar", entity_id), None)
+
     def build[Body: PlanBody](
         self,
         model: type[Body],
@@ -249,8 +263,15 @@ class SourceReader:
         get_state: Callable[[str], EntityState | None],
         now: datetime,
         learned: Learned | None = None,
+        curves: Mapping[str, EntityState] = {},
+        *,
+        wait_for_sun: bool = True,
     ) -> Built[Body]:
         """What is in `request` always wins, and then the entity for the load over `learned`.
+
+        `curves` is used instead of the states of those entities, only for the solar forecast. With
+        `wait_for_sun`, there is no plan as long as one of the solar forecasts is not ready and
+        never was. Without, it counts as 0.
 
         Raises RequestError if it is wrong or not enough.
         """
@@ -267,7 +288,11 @@ class SourceReader:
         wrong = False  # with something else than that it is not ready
 
         def read(source: str) -> list[_Reading]:
-            found = [self._read(source, id_, get_state(id_), now) for id_ in self._entities[source]]
+            states = curves if source == "solar" else {}
+            found = [
+                self._read(source, id_, states.get(id_) or get_state(id_), now)
+                for id_ in self._entities[source]
+            ]
             for reading in found:
                 _add_problem(problems, source, reading)
             return found
@@ -324,8 +349,10 @@ class SourceReader:
             # An entity that was never read may just not be ready yet. If its last value is too
             # old, the plan goes on without it, and says so.
             never_read = [r for r in readings if r.value is None and r.expired is None]
-            errors += [r.explanation for r in never_read]
             wrong |= not all(r.not_ready for r in never_read)
+            if not wait_for_sun:  # one that does not exist is for the user to put right
+                never_read = [r for r in never_read if not r.not_ready or r.problem == "missing"]
+            errors += [r.explanation for r in never_read]
             # Minutes without a value count as 0, also in a quarter-hour that has one.
             roofs = [
                 quarter_hours(r.value, start, length, whole=True)
@@ -507,8 +534,25 @@ def _series(entity: EntityState, factors: Mapping[str, float], allowed: Any) -> 
     return steps
 
 
-def _power(entity: EntityState) -> list[Step]:
+def read_power(entity: EntityState) -> list[Step]:
+    """In W. Raises SeriesError."""
     return _series(entity, POWER_UNITS, Watts)
+
+
+def _solar(entity: EntityState) -> list[Step]:
+    if entity is COUNTED:
+        return []
+    if "wh_hours" in entity.attributes:
+        try:
+            return read_power(entity)
+        except SeriesError:
+            raise SeriesError(NO_CURVE) from None
+    if not has_known_format(entity.attributes):
+        raise SeriesError(
+            f"{NO_FORMAT}. Choose a sensor from Solcast, Open-Meteo Solar Forecast or "
+            "Forecast.Solar, or make one with the attribute plan"
+        )
+    return read_power(entity)
 
 
 def _price(entity: EntityState, currency: str) -> list[Step]:

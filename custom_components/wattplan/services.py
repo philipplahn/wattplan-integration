@@ -33,11 +33,12 @@ def _coordinator(hass: HomeAssistant) -> Coordinator:
     return entries[0].runtime_data
 
 
-def _build[Body: PlanBody](
+async def _async_build[Body: PlanBody](
     coordinator: Coordinator, model: type[Body], data: dict[str, Any]
 ) -> Built[Body]:
     try:
-        return coordinator.build_request(model, data)
+        curves = await coordinator.async_solar_curves(data)
+        return coordinator.build_request(model, data, curves)
     except RequestError as err:
         raise ServiceValidationError(str(err)) from None
 
@@ -55,7 +56,7 @@ async def _async_plan(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call.hass)
     request = call.data["request"]
     if coordinator.planner is None:
-        built = _build(coordinator, PlanBody, request)
+        built = await _async_build(coordinator, PlanBody, request)
     else:
         if others := request.keys() - {"ev"}:
             raise ServiceValidationError(
@@ -63,8 +64,9 @@ async def _async_plan(call: ServiceCall) -> ServiceResponse:
                 translation_key="only_ev",
                 translation_placeholders={"fields": ", ".join(sorted(map(str, others)))},
             )
+        curves = await coordinator.async_solar_curves(request)
         try:
-            built = coordinator.planner.build(request)
+            built = coordinator.planner.build(request, curves)
         except RequestError as err:
             raise ServiceValidationError(str(err)) from None
     result = await coordinator.async_plan(built)
@@ -76,7 +78,7 @@ async def _async_plan(call: ServiceCall) -> ServiceResponse:
 async def _async_evaluate(call: ServiceCall) -> ServiceResponse:
     coordinator = _coordinator(call.hass)
     data = {**call.data["request"], "battery_w": call.data["battery_w"]}
-    built = _build(coordinator, EvaluateBody, data)
+    built = await _async_build(coordinator, EvaluateBody, data)
     if built.body is None:
         return _answer({"status": "error", "message": built.message}, built)
     result = await coordinator.async_evaluate(built.body)

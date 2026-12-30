@@ -1,0 +1,22 @@
+# GitHub Pages builds this with Jekyll. There is no other build, and no tracking.
+title: WattPlan
+description: Plans when a home battery should charge, discharge and rest. For Home Assistant.
+baseurl: /wattplan-integration
+# The version of the theme is fixed. This one is tested with the Jekyll that GitHub Pages uses.
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-include-cache
+color_scheme: light  # the dark one is in _includes/head_custom.html
+search_enabled: true
+enable_copy_code_button: true
+aux_links:
+  GitHub:
+    - https://github.com/philipplahn/wattplan-integration
+callouts:
+  warning:
+    title: Important
+    color: red
+  note:
+    title: Note
+    color: blue

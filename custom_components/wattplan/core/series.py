@@ -13,6 +13,7 @@ from .models import MAX_HORIZON, MIN_HORIZON, SLOT_HOURS, SLOT_MINUTES
 
 SLOT = timedelta(minutes=SLOT_MINUTES)
 LONGEST_LAST_STEP = timedelta(hours=1)
+ENERGY_LASTS = timedelta(hours=1)  # at most, so that a night that is left out has no sun
 
 type Quarters = list[float | None]  # None: no value for that quarter-hour
 
@@ -47,7 +48,12 @@ def read_series(attributes: Mapping[str, Any]) -> Series:
                 return Series(_steps(points(attributes[name]), lasts), unit)
             except SeriesError as err:
                 raise SeriesError(f"the attribute {name} {err}") from None
-    raise SeriesError(f"it has none of the attributes {', '.join(FORMATS)}")
+    raise SeriesError(NO_FORMAT)
+
+
+def has_known_format(attributes: Mapping[str, Any]) -> bool:
+    """Also Open-Meteo's from before `wh_period_15m`, which has a message of its own."""
+    return "watts" in attributes or any(attributes.get(name) is not None for name in FORMATS)
 
 
 def quarter_hours(
@@ -118,12 +124,27 @@ def _from_list(start_key: str, value_key: str) -> Callable[[Any], Points]:
     return points
 
 
-def _from_quarter_hour_energy(data: Any) -> Points:
+def _times_and_values(data: Any) -> Points:
     if not isinstance(data, Mapping):
         raise SeriesError("is not a list of times with a value each")
-    for start, value in data.items():
+    return data.items()
+
+
+def _from_quarter_hour_energy(data: Any) -> Points:
+    for start, value in _times_and_values(data):
         energy = _number(value)
         yield start, energy if energy is None else energy / SLOT_HOURS
+
+
+def _from_energy(data: Any) -> Points:
+    """Wh from each time until the next one, but for at most one hour."""
+    steps = [
+        step._replace(end=min(step.end, step.start + ENERGY_LASTS))
+        for step in _steps(_times_and_values(data), None)
+    ]
+    hour = timedelta(hours=1)
+    gaps = {step.end: None for step in steps}  # unless something starts then
+    return (gaps | {s.start: s.value / ((s.end - s.start) / hour) for s in steps}).items()
 
 
 # In the order they are looked for. The unit is None when the entity's own unit applies, and the
@@ -136,7 +157,10 @@ FORMATS: dict[str, tuple[Callable[[Any], Points], str | None, timedelta | None]]
     # Open-Meteo Solar Forecast. Wh in the quarter-hour that starts then, whatever the unit of the
     # sensor is. Its attribute `watts` is the power at the end of each quarter-hour, not the mean.
     "wh_period_15m": (_from_quarter_hour_energy, "W", SLOT),
+    # What the energy dashboard gets. No sensor has it: see the integration's solar_curves.py.
+    "wh_hours": (_from_energy, "W", None),
 }
+NO_FORMAT = f"it has none of the attributes {', '.join(x for x in FORMATS if x != 'wh_hours')}"
 
 
 def _steps(points: Points, lasts: timedelta | None) -> list[Step]:

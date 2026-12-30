@@ -30,7 +30,7 @@ It has only been used in one home, on an amd64 machine. The learned load is test
 
 You need Home Assistant 2026.12 or later.
 
-1. In HACS, open the top-right menu, select **Custom repositories**, and add `https://github.com/philipplahn/wattplan-integration` with the type **Integration**. Then download **WattPlan**. Without HACS, copy the folder `custom_components/wattplan` to the folder `custom_components` next to your `configuration.yaml`.
+1. Go to **Settings > Marketplace**, select **Add from link** in the upper-right corner, and enter `https://github.com/philipplahn/wattplan-integration`. Home Assistant asks you to connect GitHub if you have not done that. Then open **WattPlan** and select **Install**. Without the Marketplace, copy the folder `custom_components/wattplan` to the folder `custom_components` next to your `configuration.yaml`.
 2. Restart Home Assistant. Do that after every update too.
 
 ## Get started
@@ -54,13 +54,13 @@ template:
             {{ found.rows }}
 ```
 
-Put it in `configuration.yaml`, with the currency in Home Assistant's settings. Add another one under the same `sensor:` for what you get when you sell, and restart.
+Put it in `configuration.yaml`, with the currency in Home Assistant's settings. Add another one under the same `sensor:` for what you get when you sell, and restart. There are ready examples for [Nord Pool and Tibber](https://philipplahn.github.io/wattplan-integration/examples.html).
 
 **2. Add WattPlan.** Go to **Settings > Devices & services > Add integration** and select **WattPlan**. Fill in:
 
 - **Battery and grid:** your own values. The ones that are there are only examples.
 - **When to plan:** leave **Plan by itself** on.
-- **Sources:** the two prices, the battery level now, the reserve that the battery must not go below (an entity or a fixed number), and its highest charge power. With solar panels, add a solar forecast. Those from Solcast and Open-Meteo Solar Forecast work as they are. If your inverter reports the highest charge and discharge power right now, you can add them too.
+- **Sources:** the two prices, the battery level now, the reserve that the battery must not go below (an entity or a fixed number), and its highest charge power. With solar panels, add a solar forecast. Those from Solcast, Open-Meteo Solar Forecast and Forecast.Solar work as they are. If your inverter reports the highest charge and discharge power right now, you can add them too.
 - **Load forecast**, also under **Sources:** a sensor like the ones for the prices, in W or kW. Without one, choose your power sensors under **Learn the load** instead. WattPlan needs 2 days of their history before it can plan.
 - **Car** and **Advanced:** the costs suit SEK. With EUR, set **Margin to keep the car charging**, **Battery wear** and **Cost below the reserve** to about a tenth, or the battery will hardly be used.
 
@@ -113,7 +113,7 @@ Everything runs inside Home Assistant, and nothing is sent anywhere. The solver 
 
 ## More
 
-[DOCS.md](DOCS.md) is the reference: all formats and options, the learned load, the car, how to send your own data, and what to do when something is wrong.
+[WattPlan's site](https://philipplahn.github.io/wattplan-integration/) has examples to paste, also for an automation with more checks and for a card with the plan, and the reference: all formats and options, the learned load, the car, how to send your own data, and what to do when something is wrong.
 
 ## A hobby project
 
