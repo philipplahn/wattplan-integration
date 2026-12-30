@@ -88,7 +88,7 @@ WattPlan can make the load forecast itself. It learns how your house uses electr
 | Outdoor temperature, weather | Both are needed to follow the weather. The weather entity must have an hourly forecast |
 
 - All but the weather must be sensors with **long-term statistics**, which means that they have a `state_class`. They must measure power in W or kW, not energy in kWh. The form names a sensor that cannot be used.
-- **Measure solar and battery power on the AC side.** Otherwise the inverter's losses end up in the load of the house. A sensor for the total load avoids this.
+- **Measure solar and battery power on the AC side.** Otherwise the inverter's losses end up in the load of the house. A sensor for the total load avoids this. What the inverter itself uses at rest does belong in the load: if an AC sensor for the battery shows a small negative power at rest, that use is hidden when it is added to the grid power.
 - If you have replaced a solar sensor or a charger, choose both the old and the new one.
 
 A load forecast that you send, or from an entity under **Sources**, is always used before the learned one.
@@ -98,6 +98,8 @@ A load forecast that you send, or from an entity under **Sources**, is always us
 | Under 2 days | None. The message says that the house is still being learned |
 | Under 14 days, or no outdoor temperature or weather | The average of each hour over the last 7 days |
 | 14 days or more | Learned, from up to 400 days |
+
+What is learned follows recent habits for each hour of the day, mostly those of the last weeks, and the level of the last three days. How the load follows the temperature is learned from the whole history.
 
 A new forecast is made every hour. Once a day, WattPlan compares what it has learned with the 7-day average, and uses the average while that is clearly better. `sensor.wattplan_load_forecast` shows how wrong both of them have been.
 

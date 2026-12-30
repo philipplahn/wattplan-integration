@@ -10,5 +10,5 @@
   "issue_tracker": "https://github.com/philipplahn/wattplan-integration/issues",
   "requirements": ["highspy>=1.15.1", "pydantic>=2.11"],
   "single_config_entry": true,
-  "version": "0.9.1"
+  "version": "0.9.2"
 }

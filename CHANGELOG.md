@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- The learned load forecast follows recent habits better, hour by hour, for example during a week when the house is quieter in the daytime. How the load follows the temperature is still learned from the whole year.
+
 ## 0.9.1
 
 - WattPlan can use the highest charge and discharge power that your inverter reports right now. Choose the entities under **Sources** in the options: **Highest charge power now** and **Highest discharge power now**. Both are optional, and nothing changes until you choose one. The charge power is used for the next half-hour of the plan and the discharge power for the next 2 hours. After that, and when an entity cannot be used or no plan is possible with what it says, the fixed numbers apply as before.

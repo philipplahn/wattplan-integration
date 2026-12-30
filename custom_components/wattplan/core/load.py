@@ -17,6 +17,11 @@ CORRECTION_DAYS = 3
 LEAST_DAYS_TO_LEARN = 14
 LEAST_HOURS_TO_CORRECT = 12
 
+# A daily pattern from the last weeks. A weight is halved after so many days.
+PATTERN_DAYS, PATTERN_HALVED = 84, 14
+PATTERN_PENALTY = 5.0  # days without a difference, for an hour of the day with little data
+HIGHEST_RECENT = 3  # times the fit. More than that does not count as a habit
+
 BASE_TEMPERATURES = (12, 14, 16, 18, 20)  # in °C. Heating starts below it
 CHARGING_W = 100  # a car charges
 STOPPED_HOURS = 12  # a sensor that says exactly the same for so long has stopped
@@ -122,12 +127,14 @@ def learned(
     train, recent = (usable & _last(history, d) for d in (days, CORRECTION_DAYS))
     if train.sum() < LEAST_DAYS_TO_LEARN * DAY:
         return None
-    fitted = _fit(
-        history.load, train, _hours_of_day(history.first, now + len(t) - count, zone), t, t24
-    )
+    hour = _hours_of_day(history.first, now + len(t) - count, zone)
+    fitted = _fit(history.load, train, hour, t, t24)
+    # A sensor that shows far too much must not be remembered as a habit.
+    load = np.minimum(history.load, HIGHEST_RECENT * fitted[:count])
+    fitted = np.clip(fitted + _recent_pattern(load, train, hour, fitted), 0, None)
     watts = np.where(known, fitted, np.nan)[count:]
     if recent.sum() >= LEAST_HOURS_TO_CORRECT:
-        ratio = history.load[recent].sum() / max(fitted[:count][recent].sum(), 1)
+        ratio = load[recent].sum() / max(fitted[:count][recent].sum(), 1)
         ratio = np.clip(ratio, 1 / LARGEST_CORRECTION, LARGEST_CORRECTION)
         watts = watts * (1 + CORRECTION * (ratio - 1))
     if (missing := np.isnan(watts)).any():
@@ -166,6 +173,23 @@ def _fit(
         if error < best[0]:
             best = error, np.clip(fitted, 0, None)
     return best[1]
+
+
+def _recent_pattern(
+    load: np.ndarray, train: np.ndarray, hour: np.ndarray, fitted: np.ndarray
+) -> np.ndarray:
+    """What the last weeks add to the fit at each hour of the day, for every hour."""
+    count = len(load)
+    rows = np.flatnonzero(train)
+    rows = rows[rows >= count - PATTERN_DAYS * DAY]
+    weights = 0.5 ** ((count - 1 - rows) / (PATTERN_HALVED * DAY))
+    difference = load[rows] - fitted[rows]
+
+    def smooth_sum(values: np.ndarray) -> np.ndarray:
+        x = np.bincount(hour[rows], values, minlength=DAY)
+        return np.roll(x, 1) / 4 + x / 2 + np.roll(x, -1) / 4
+
+    return (smooth_sum(weights * difference) / (smooth_sum(weights) + PATTERN_PENALTY))[hour]
 
 
 def _forecast(watts: np.ndarray, history: History, use: np.ndarray) -> Forecast:
